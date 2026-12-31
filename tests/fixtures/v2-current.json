@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "2.0",
+  "strategyName": "fixture_v2",
+  "exportedAt": "2026-01-01T00:00:00.000Z",
+  "nodes": [
+    { "id": "a1", "type": "condition", "stepMode": "indicator", "roleTitle": "4H 高点", "timeframe": "4H",
+      "indicator": "MACD", "signal": "高点触柱", "constraint": "且期间无新的低点触柱", "customConstraint": "",
+      "includeCurrentBar": false, "enableExtraFilter": false, "leftOperand": "Close", "mathOperator": ">=",
+      "customLeftExpr": "", "refRule": "", "leftTimeframe": "4H", "leftBarIndex": "bar-0", "leftVarType": "PRICE",
+      "leftSpot": "close", "rightTimeframe": "4H", "rightBarIndex": "bar-0", "rightVarType": "PRICE", "rightSpot": "open",
+      "enableCapture": true, "captureOrigin": "TRIGGER_BAR", "captureMetric": "HIGH_PRICE",
+      "captureVarName": "4h_macd_peak_high", "isCustomVarName": false },
+    { "id": "a2", "type": "logic", "logicType": "THEN", "customCondition": "按顺序严格承接" },
+    { "id": "a3", "type": "execution", "roleTitle": "执行", "action": "BUY_LONG",
+      "positionSize": "单笔风险 1% / 20% 仓位", "slMode": "引用自定义变量公式",
+      "slValue": "{4h_macd_peak_high} * 0.992", "tpMode": "引用自定义变量公式", "tpValue": "" }
+  ]
+}

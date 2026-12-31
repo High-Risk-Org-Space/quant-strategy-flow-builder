@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "9.9",
+  "strategyName": "fixture_future",
+  "futureTopLevel": { "keep": true },
+  "nodes": [
+    { "id": "u1", "type": "condition", "signal": "低点触柱", "futureField": [1, 2, 3] },
+    { "id": "u2", "type": "quantum_gate", "entanglement": 0.5 },
+    { "id": "u1", "type": "logic", "logicType": "AND" },
+    "not-an-object"
+  ]
+}

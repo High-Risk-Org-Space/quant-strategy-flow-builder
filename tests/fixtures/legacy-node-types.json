@@ -1,0 +1,9 @@
+{
+  "strategyName": "fixture_legacy",
+  "nodes": [
+    { "type": "condition_macro", "timeframe": "4H", "indicator": "MACD", "signal": "高点触柱", "captureMetric": "HIGH_PRICE" },
+    { "type": "condition_entry", "timeframe": "15M", "signal": "低点触柱" },
+    { "type": "condition_var_op", "timeframe": "1H", "leftOperand": "Close", "mathOperator": ">=", "refRule": "Open" },
+    { "type": "execution", "action": "SELL_SHORT" }
+  ]
+}

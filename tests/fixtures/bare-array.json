@@ -1,0 +1,4 @@
+[
+  { "type": "condition", "timeframe": "15M", "signal": "低点触柱" },
+  { "type": "execution", "action": "BUY_LONG", "slValue": "100", "tpValue": "110" }
+]

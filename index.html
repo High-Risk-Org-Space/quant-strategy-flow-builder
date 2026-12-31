@@ -106,6 +106,10 @@
           class="px-3.5 py-2 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer" data-i18n="tabExport">
           3. 限定条件与导出
         </button>
+        <button id="mainTabIoBtn" onclick="switchMainTab('io')"
+          class="px-3.5 py-2 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer" data-i18n="tabImportExport">
+          4. 导入 / 导出
+        </button>
       </nav>
 
       <!-- 顶部全局工具栏 -->
@@ -488,6 +492,48 @@
       </div>
     </div>
 
+    <!-- ========================================== -->
+    <!-- 视图 TAB 4：导入 / 导出与向后兼容 -->
+    <!-- ========================================== -->
+    <div id="viewIoTab" class="hidden">
+      <div class="max-w-5xl mx-auto flex flex-col gap-6">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs p-5 sm:p-6">
+          <h2 class="text-base font-bold text-slate-900 dark:text-white" data-i18n="ioTitle">导入 / 导出与向后兼容</h2>
+          <p class="text-sm text-slate-500 dark:text-slate-400 mt-1" data-i18n="ioDesc"></p>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 flex flex-col gap-3">
+          <h3 class="text-base font-bold text-slate-900 dark:text-white" data-i18n="ioImportHeading">导入策略 JSON</h3>
+          <p class="text-sm text-slate-500 dark:text-slate-400" data-i18n="ioImportDesc"></p>
+          <textarea id="ioPasteInput" rows="7" data-i18n-placeholder="ioPastePlaceholder" placeholder="在此粘贴策略 JSON…"
+            class="w-full font-mono text-sm leading-relaxed p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"></textarea>
+          <div class="flex flex-wrap gap-2.5">
+            <button onclick="importFromPaste()" class="py-2.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm transition cursor-pointer" data-i18n="ioImportPasteBtn">导入粘贴的 JSON</button>
+            <label class="py-2.5 px-5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition">
+              <span data-i18n="ioImportFileBtn">选择 JSON 文件导入</span>
+              <input type="file" accept=".json" class="hidden" onchange="importJSON(event)" />
+            </label>
+          </div>
+          <div id="ioReport" class="text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 p-4 text-slate-600 dark:text-slate-300"></div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 flex flex-col gap-3">
+          <h3 class="text-base font-bold text-slate-900 dark:text-white" data-i18n="ioExportHeading">导出当前策略 (schema 2.0)</h3>
+          <pre id="ioJsonPreview" class="font-mono text-sm leading-relaxed p-4 rounded-xl bg-slate-900 text-sky-300 dark:bg-slate-950 border border-slate-700 overflow-x-auto whitespace-pre-wrap max-h-[420px] overflow-y-auto"></pre>
+          <div class="flex flex-wrap gap-2.5">
+            <button onclick="exportFile('json')" class="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition cursor-pointer" data-i18n="ioDownloadJson">下载 JSON</button>
+            <button onclick="copyIoJson()" class="py-2.5 px-5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer" data-i18n="ioCopyJson">复制 JSON</button>
+            <button onclick="runRoundTripCheck()" class="py-2.5 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition cursor-pointer" data-i18n="ioRoundTripBtn">往返兼容自检</button>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs p-5 sm:p-6">
+          <h3 class="text-base font-bold text-slate-900 dark:text-white" data-i18n="ioCompatHeading">兼容范围</h3>
+          <p class="text-sm text-slate-500 dark:text-slate-400 mt-1 leading-relaxed" data-i18n="ioCompatBody"></p>
+        </div>
+      </div>
+    </div>
+
   </main>
 
   <footer class="max-w-[1600px] w-full mx-auto px-4 sm:px-6 pb-6 text-sm text-slate-400 dark:text-slate-500">
@@ -508,6 +554,35 @@
         tabBuilder: '1. 策略流编排',
         tabChart: '2. 动态价格与指标图',
         tabExport: '3. 限定条件与导出',
+        tabImportExport: '4. 导入 / 导出',
+        ioTitle: '导入 / 导出与向后兼容',
+        ioDesc: '导出格式固定为 schema 2.0；导入兼容旧版节点类型、裸数组与缺失字段，未知字段与未知节点原样保留，重新导出不丢失。',
+        ioImportHeading: '导入策略 JSON',
+        ioImportDesc: '选择文件或粘贴 JSON。导入会替换当前策略；下方报告会列出识别到的版本与所有兼容转换。',
+        ioPastePlaceholder: '在此粘贴策略 JSON…',
+        ioImportPasteBtn: '导入粘贴的 JSON',
+        ioImportFileBtn: '选择 JSON 文件导入',
+        ioExportHeading: '导出当前策略 (schema 2.0)',
+        ioDownloadJson: '下载 JSON',
+        ioCopyJson: '复制 JSON',
+        ioRoundTripBtn: '往返兼容自检',
+        ioCompatHeading: '兼容范围',
+        ioCompatBody: '支持：schema 2.0（当前）；旧版节点类型 condition_macro / condition_entry / condition_var_op；裸节点数组；{steps} / {flow} / {strategy:{…}} 容器；缺失字段按默认值补齐。未知字段、未知节点类型与顶层附加字段原样保留并在导出时写回；高于 2.0 的版本尽力导入并给出警告。',
+        ioReportEmpty: '尚无导入记录。导入或运行往返自检后，报告会显示在这里。',
+        ioReportImported: '已导入：来源版本 {0}，容器 {1}，共 {2} 个节点。',
+        ioReportRoundTripOk: '往返自检通过：导出 → 重新导入后节点数据完全一致（{0} 个节点）。',
+        ioReportRoundTripFail: '往返自检失败：重新导入后的节点数据与导出不一致，请查看下方差异说明。',
+        ioNoVersion: '未标注（旧版）',
+        unknownNodeTitle: '未知节点（原样保留）',
+        unknownNodeDesc: '此节点类型不被当前版本识别；内容原样保留，导出时写回，不参与图表模拟。',
+        warnFutureVersion: '文件版本 {0} 高于当前支持的 2.0，已尽力导入，未知内容原样保留。',
+        warnLegacyNodeType: '旧版节点类型 {0} 已转换为统一条件节点。',
+        warnUnknownNodeType: '未知节点类型 {0} 已原样保留。',
+        warnUnknownFields: '保留了未知字段：{0}',
+        warnAltContainer: '使用了非标准容器 {0}，已识别。',
+        warnInvalidNode: '第 {0} 个节点不是有效对象，已替换为默认条件节点。',
+        warnDuplicateId: '发现重复节点 id，已为重复项重新生成。',
+        warnExtraMeta: '保留了顶层附加字段：{0}',
         presetTitle: '切换策略模板',
         presetMacdResonance: '预设：4H MACD高点触柱 → 15M低点买入',
         presetMacdShort: '预设：4H MACD低点触柱 → 15M高点做空',
@@ -692,6 +767,35 @@
         tabBuilder: '1. Strategy Flow',
         tabChart: '2. Dynamic Price & Indicator Chart',
         tabExport: '3. Conditions & Export',
+        tabImportExport: '4. Import / Export',
+        ioTitle: 'Import / Export & Backward Compatibility',
+        ioDesc: 'Exports are always schema 2.0. Imports accept legacy node types, bare arrays, and missing fields; unknown fields and unknown nodes are preserved verbatim and written back on export.',
+        ioImportHeading: 'Import strategy JSON',
+        ioImportDesc: 'Pick a file or paste JSON. Importing replaces the current strategy; the report below lists the detected version and every compatibility conversion applied.',
+        ioPastePlaceholder: 'Paste strategy JSON here…',
+        ioImportPasteBtn: 'Import pasted JSON',
+        ioImportFileBtn: 'Import from JSON file',
+        ioExportHeading: 'Export current strategy (schema 2.0)',
+        ioDownloadJson: 'Download JSON',
+        ioCopyJson: 'Copy JSON',
+        ioRoundTripBtn: 'Round-trip check',
+        ioCompatHeading: 'Compatibility scope',
+        ioCompatBody: 'Supported: schema 2.0 (current); legacy node types condition_macro / condition_entry / condition_var_op; bare node arrays; {steps} / {flow} / {strategy:{…}} containers; missing fields filled with defaults. Unknown fields, unknown node types, and extra top-level fields are preserved verbatim and written back on export; versions above 2.0 import best-effort with a warning.',
+        ioReportEmpty: 'No import yet. The report will appear here after an import or a round-trip check.',
+        ioReportImported: 'Imported: source version {0}, container {1}, {2} nodes.',
+        ioReportRoundTripOk: 'Round-trip check passed: export → re-import yields identical node data ({0} nodes).',
+        ioReportRoundTripFail: 'Round-trip check failed: re-imported node data differs from the export. See details below.',
+        ioNoVersion: 'unlabelled (legacy)',
+        unknownNodeTitle: 'Unknown node (preserved verbatim)',
+        unknownNodeDesc: 'This node type is not recognised by the current version; its content is preserved and written back on export, and it does not take part in chart simulation.',
+        warnFutureVersion: 'File version {0} is newer than the supported 2.0; imported best-effort, unknown content preserved.',
+        warnLegacyNodeType: 'Legacy node type {0} converted to a unified condition node.',
+        warnUnknownNodeType: 'Unknown node type {0} preserved verbatim.',
+        warnUnknownFields: 'Preserved unknown fields: {0}',
+        warnAltContainer: 'Non-standard container {0} recognised.',
+        warnInvalidNode: 'Node #{0} was not a valid object; replaced with a default condition node.',
+        warnDuplicateId: 'Duplicate node ids found; duplicates were given new ids.',
+        warnExtraMeta: 'Preserved extra top-level fields: {0}',
         presetTitle: 'Switch strategy preset',
         presetMacdResonance: 'Preset: 4H MACD peak touch → 15M trough buy',
         presetMacdShort: 'Preset: 4H MACD trough touch → 15M peak short',
@@ -1004,6 +1108,7 @@
       renderCanvas();
       renderVariablePool();
       renderOutputs();
+      renderImportReport();
       if (currentMainTab === 'chart') drawStrategyChart();
     }
 
@@ -1175,6 +1280,7 @@
     ];
     const SL_MODES = ['引用自定义变量公式', '固定百分比止损', 'ATR 动态倍数止损', '触发 K 线极值止损'];
     const TP_MODES = ['引用自定义变量公式', '固定盈亏比 (R:R)', '固定百分比止盈', '前高/前低目标位'];
+    // <compat-core>
     const CAPTURE_METRICS = [
       { value: 'NONE', label: '不存储变量', labelEn: 'Do not store variable', short: 'none' },
       { value: 'HIGH_PRICE', label: '1. 最高价 (High)', labelEn: '1. High', short: 'high' },
@@ -1184,8 +1290,11 @@
       { value: 'LOW_PRICE', label: '5. 最低价 (Low)', labelEn: '5. Low', short: 'low' },
       { value: 'INDICATOR_VAL', label: '6. 指标数值 (Indicator)', labelEn: '6. Indicator Value', short: 'ind' }
     ];
+    // </compat-core>
 
     let strategyNodes = [];
+    let importedExtraMeta = {};
+    let lastImportReport = null;
     let currentMainTab = 'builder';
     let currentOutputTab = 'text';
     let isVarPoolExpanded = true;
@@ -1220,6 +1329,7 @@
     // ==========================================
     // 2. ID 生成、跨版本兼容归一化与变量自动命名
     // ==========================================
+    // <compat-core>
     function generateId() {
       return 'node_' + Math.random().toString(36).slice(2, 9) + '_' + Date.now().toString(36);
     }
@@ -1268,20 +1378,37 @@
       return `${tf}_${indSlug}_${sigSlug}_${metricSlug}`;
     }
 
-    function normalizeNodeSchema(rawNode, idx = 0) {
-      if (!rawNode || typeof rawNode !== 'object') {
+    // </compat-core>
+
+    // <compat-core>
+    const CURRENT_SCHEMA_VERSION = '2.0';
+    const KNOWN_NODE_TYPES = ['condition', 'condition_macro', 'condition_entry', 'condition_var_op', 'logic', 'execution'];
+    const LEGACY_NODE_TYPES = ['condition_macro', 'condition_entry', 'condition_var_op'];
+
+    function normalizeNodeSchema(rawNode, idx = 0, warnings = null) {
+      if (!rawNode || typeof rawNode !== 'object' || Array.isArray(rawNode)) {
+        if (warnings) warnings.push({ code: 'warnInvalidNode', args: [idx + 1] });
         return createNodeObject('condition');
       }
+      // Unknown node types are preserved verbatim so a newer/older file
+      // round-trips through this version without losing data.
+      if (rawNode.type && !KNOWN_NODE_TYPES.includes(rawNode.type)) {
+        if (warnings) warnings.push({ code: 'warnUnknownNodeType', args: [String(rawNode.type)] });
+        return { ...rawNode, id: rawNode.id || generateId() };
+      }
+      if (LEGACY_NODE_TYPES.includes(rawNode.type) && warnings) {
+        warnings.push({ code: 'warnLegacyNodeType', args: [rawNode.type] });
+      }
       if (rawNode.type === 'logic') {
-        return {
+        return { ...rawNode, ...{
           id: rawNode.id || generateId(),
           type: 'logic',
           logicType: rawNode.logicType || 'THEN',
           customCondition: rawNode.customCondition || '按顺序严格承接'
-        };
+        } };
       }
       if (rawNode.type === 'execution') {
-        return {
+        return { ...rawNode, ...{
           id: rawNode.id || generateId(),
           type: 'execution',
           roleTitle: rawNode.roleTitle || '交易执行与风控配置',
@@ -1291,7 +1418,7 @@
           slValue: rawNode.slValue || '',
           tpMode: rawNode.tpMode || '引用自定义变量公式',
           tpValue: rawNode.tpValue || ''
-        };
+        } };
       }
 
       const inferredStepMode = rawNode.stepMode || (rawNode.type === 'condition_var_op' ? 'var_op' : 'indicator');
@@ -1338,11 +1465,17 @@
       if (normalized.enableCapture && !normalized.captureVarName) {
         normalized.captureVarName = buildBaseAutoVarName(normalized);
       }
-      return normalized;
+      if (warnings) {
+        const known = new Set(Object.keys(normalized));
+        const extra = Object.keys(rawNode).filter(k => !known.has(k));
+        if (extra.length) warnings.push({ code: 'warnUnknownFields', args: [extra.join(', ')] });
+      }
+      // Unknown fields ride along untouched; known fields use normalized values.
+      return { ...rawNode, ...normalized };
     }
 
-    function syncAutoVariableNames() {
-      const activeNodes = strategyNodes.filter(
+    function syncAutoVariableNames(nodes = strategyNodes) {
+      const activeNodes = nodes.filter(
         n => isConditionNode(n) && n.enableCapture && n.captureMetric && n.captureMetric !== 'NONE'
       );
 
@@ -1372,11 +1505,123 @@
       });
     }
 
+
+    // Parse any supported import shape into current-schema nodes.
+    // Backward compatible by design: legacy containers/node types/missing
+    // fields are migrated, unknown content is preserved, never dropped.
+    function parseStrategyImport(parsed) {
+      const warnings = [];
+      let container = null;
+      let root = parsed;
+      let rawNodes = null;
+
+      const findNodes = (obj, depth) => {
+        if (Array.isArray(obj)) { container = depth ? container : 'array'; return obj; }
+        if (!obj || typeof obj !== 'object' || depth > 2) return null;
+        for (const key of ['nodes', 'steps', 'flow']) {
+          if (Array.isArray(obj[key])) {
+            if (key !== 'nodes') warnings.push({ code: 'warnAltContainer', args: ['{' + key + '}'] });
+            container = container || key;
+            return obj[key];
+          }
+        }
+        for (const key of ['strategy', 'data']) {
+          if (obj[key] && typeof obj[key] === 'object') {
+            warnings.push({ code: 'warnAltContainer', args: ['{' + key + ':{…}}'] });
+            container = key;
+            root = obj[key];
+            const found = findNodes(obj[key], depth + 1);
+            if (found) return found;
+          }
+        }
+        return null;
+      };
+
+      rawNodes = findNodes(parsed, 0);
+      if (!rawNodes) return { ok: false, warnings };
+
+      const metaSource = (root && typeof root === 'object' && !Array.isArray(root)) ? root : {};
+      const outerMeta = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+      const sourceVersion = metaSource.schemaVersion ?? metaSource.version ?? metaSource.schema_version
+        ?? outerMeta.schemaVersion ?? outerMeta.version ?? outerMeta.schema_version ?? null;
+      if (sourceVersion !== null && parseFloat(sourceVersion) > parseFloat(CURRENT_SCHEMA_VERSION)) {
+        warnings.push({ code: 'warnFutureVersion', args: [String(sourceVersion)] });
+      }
+      const strategyName = metaSource.strategyName || metaSource.name || metaSource.title
+        || outerMeta.strategyName || outerMeta.name || outerMeta.title || null;
+
+      const reserved = new Set(['nodes', 'steps', 'flow', 'strategy', 'data', 'strategyName', 'name', 'title',
+        'schemaVersion', 'version', 'schema_version', 'exportedAt']);
+      const extraMeta = {};
+      [outerMeta, metaSource].forEach(src => {
+        Object.keys(src).forEach(k => { if (!reserved.has(k)) extraMeta[k] = src[k]; });
+      });
+      if (Object.keys(extraMeta).length) {
+        warnings.push({ code: 'warnExtraMeta', args: [Object.keys(extraMeta).join(', ')] });
+      }
+
+      const nodes = rawNodes.map((n, idx) => normalizeNodeSchema(n, idx, warnings));
+      const seenIds = new Set();
+      let dupIds = false;
+      nodes.forEach(n => {
+        if (seenIds.has(n.id)) { n.id = generateId(); dupIds = true; }
+        seenIds.add(n.id);
+      });
+      if (dupIds) warnings.push({ code: 'warnDuplicateId', args: [] });
+      syncAutoVariableNames(nodes);
+
+      return {
+        ok: true,
+        strategyName,
+        nodes,
+        extraMeta,
+        sourceVersion: sourceVersion === null ? null : String(sourceVersion),
+        container: container || 'nodes',
+        warnings
+      };
+    }
+
+    function buildExportObject(strategyName, nodes, extraMeta = {}) {
+      return {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        strategyName,
+        exportedAt: new Date().toISOString(),
+        ...extraMeta,
+        nodes
+      };
+    }
+
+    function stableStringify(value) {
+      if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
+      if (value && typeof value === 'object') {
+        return '{' + Object.keys(value).sort()
+          .map(k => JSON.stringify(k) + ':' + stableStringify(value[k])).join(',') + '}';
+      }
+      return JSON.stringify(value);
+    }
+
+    // Export -> serialize -> re-import; node data must come back identical.
+    function roundTripCheckData(strategyName, nodes, extraMeta = {}) {
+      const exported = buildExportObject(strategyName, JSON.parse(JSON.stringify(nodes)), extraMeta);
+      const reparsed = parseStrategyImport(JSON.parse(JSON.stringify(exported)));
+      if (!reparsed.ok) return { ok: false, warnings: reparsed.warnings, nodeCount: nodes.length };
+      const before = stableStringify(nodes);
+      const after = stableStringify(reparsed.nodes);
+      return {
+        ok: before === after,
+        warnings: reparsed.warnings,
+        nodeCount: nodes.length,
+        detail: before === after ? '' : 'node data differs after re-import'
+      };
+    }
+    // </compat-core>
+
     function switchMainTab(tab) {
       currentMainTab = tab;
       document.getElementById('viewBuilderTab')?.classList.toggle('hidden', tab !== 'builder');
       document.getElementById('viewChartTab')?.classList.toggle('hidden', tab !== 'chart');
       document.getElementById('viewExportTab')?.classList.toggle('hidden', tab !== 'export');
+      document.getElementById('viewIoTab')?.classList.toggle('hidden', tab !== 'io');
 
       const activeClass = 'px-3.5 py-2 rounded-lg text-sm font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs transition cursor-pointer';
       const inactiveClass = 'px-3.5 py-2 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer';
@@ -1384,14 +1629,17 @@
       const bBtn = document.getElementById('mainTabBuilderBtn');
       const cBtn = document.getElementById('mainTabChartBtn');
       const eBtn = document.getElementById('mainTabExportBtn');
+      const ioBtn = document.getElementById('mainTabIoBtn');
       if (bBtn) bBtn.className = tab === 'builder' ? activeClass : inactiveClass;
       if (cBtn) cBtn.className = tab === 'chart' ? activeClass : inactiveClass;
       if (eBtn) eBtn.className = tab === 'export' ? activeClass : inactiveClass;
+      if (ioBtn) ioBtn.className = tab === 'io' ? activeClass : inactiveClass;
 
       if (tab === 'chart') {
         setTimeout(() => drawStrategyChart(), 20);
-      } else if (tab === 'export') {
+      } else if (tab === 'export' || tab === 'io') {
         renderOutputs();
+        renderImportReport();
       }
     }
 
@@ -1624,6 +1872,7 @@
       }
     };
 
+    // <compat-core>
     function createNodeObject(type) {
       if (type === 'condition' || type === 'condition_macro' || type === 'condition_entry') {
         return {
@@ -1642,6 +1891,8 @@
           mathOperator: '>=',
           customLeftExpr: '',
           refRule: '',
+          leftTimeframe: '15M', leftBarIndex: 'bar-0', leftVarType: 'PRICE', leftSpot: 'close',
+          rightTimeframe: '15M', rightBarIndex: 'bar-0', rightVarType: 'PRICE', rightSpot: 'open',
           enableCapture: false,
           captureOrigin: 'TRIGGER_BAR',
           captureMetric: 'NONE',
@@ -1666,6 +1917,8 @@
           mathOperator: '>=',
           customLeftExpr: '',
           refRule: 'Open',
+          leftTimeframe: '1H', leftBarIndex: 'bar-0', leftVarType: 'PRICE', leftSpot: 'close',
+          rightTimeframe: '1H', rightBarIndex: 'bar-0', rightVarType: 'PRICE', rightSpot: 'open',
           enableCapture: false,
           captureOrigin: 'LIVE_BAR',
           captureMetric: 'NONE',
@@ -1693,6 +1946,8 @@
         tpValue: '{4h_macd_peak_high} * 1.008'
       };
     }
+
+    // </compat-core>
 
     function loadPreset(presetKey) {
       const preset = PRESETS[presetKey] || PRESETS.macd_resonance;
@@ -2394,6 +2649,26 @@
         `;
       }
 
+      // 2b. 未知节点：原样保留，不参与模拟
+      if (node.type !== 'execution') {
+        return `
+          <div id="card_${index}" data-node-index="${index}" draggable="true"
+            ondragstart="handleNodeDragStart(event, ${index})" ondragend="handleNodeDragEnd(${index})"
+            class="node-card bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-dashed border-slate-300 dark:border-slate-600 p-4 shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="cursor-grab text-slate-400 hover:text-slate-600 font-bold select-none">⋮⋮</span>
+                <span class="px-2.5 py-0.5 rounded-lg text-sm font-mono font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600">${escapeHtml(String(node.type || '?'))}</span>
+                <span class="text-base font-bold text-slate-700 dark:text-slate-200">${t('unknownNodeTitle')}</span>
+              </div>
+              ${actionButtons}
+            </div>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mb-2">${t('unknownNodeDesc')}</p>
+            <pre class="font-mono text-xs leading-relaxed p-3 rounded-xl bg-slate-900 text-slate-200 dark:bg-slate-950 border border-slate-700 overflow-x-auto whitespace-pre-wrap">${escapeHtml(JSON.stringify(node, null, 2))}</pre>
+          </div>
+        `;
+      }
+
       // 3. 交易执行与止损止盈终端节点
       const allVars = strategyNodes
         .filter(n => isConditionNode(n) && n.enableCapture && n.captureMetric && n.captureMetric !== 'NONE' && n.captureVarName)
@@ -2653,6 +2928,14 @@
               ${escapeHtml(logicLine)}
             </div>
           `);
+        } else if (node.type !== 'execution') {
+          const unknownLine = t('unknownNodeTitle') + ': ' + String(node.type);
+          lines.push(unknownLine);
+          cardHtml.push(`
+            <div class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-sm text-slate-600 dark:text-slate-300 font-semibold">
+              ${escapeHtml(unknownLine)}
+            </div>
+          `);
         } else if (node.type === 'execution') {
           const actObj = ACTIONS.find(a => a.value === node.action);
           const execLine = t('execLine', actObj ? labelOf(actObj) : node.action, node.positionSize || t('defaultPosition'), displayValue(node.slMode), node.slValue || t('notSet'), displayValue(node.tpMode), node.tpValue || t('notSet'));
@@ -2668,14 +2951,11 @@
       if (checklistEl) checklistEl.innerHTML = cardHtml.join('');
       if (plainTextEl) plainTextEl.value = lines.join('\n');
       if (pseudoCodeEl) pseudoCodeEl.textContent = generatePseudoCode(strategyName);
-      if (jsonCodeEl) {
-        jsonCodeEl.textContent = JSON.stringify({
-          schemaVersion: '2.0',
-          strategyName,
-          exportedAt: new Date().toISOString(),
-          nodes: strategyNodes
-        }, null, 2);
-      }
+      const exportJson = JSON.stringify(
+        buildExportObject(strategyName, strategyNodes, importedExtraMeta), null, 2);
+      if (jsonCodeEl) jsonCodeEl.textContent = exportJson;
+      const ioPreviewEl = document.getElementById('ioJsonPreview');
+      if (ioPreviewEl) ioPreviewEl.textContent = exportJson;
     }
 
     function generatePseudoCode(strategyName) {
@@ -2710,6 +2990,8 @@
             code.push(`        ${node.captureVarName} := get_metric(${srcBar}, "${node.captureMetric}")`);
           }
           code.push(`        state := ${step}`);
+        } else if (node.type !== 'execution') {
+          code.push(`// ${t('unknownNodeTitle')}: ${node.type}`);
         } else if (node.type === 'execution') {
           code.push(`if state == ${step}`);
           code.push(`    execute_order("${node.action}", size="${node.positionSize}", sl="${node.slValue}", tp="${node.tpValue}")`);
@@ -2771,33 +3053,106 @@
       showToast(t('toastExported', `${strategyName}.${ext}`), 'success');
     }
 
+    function renderImportReport() {
+      const el = document.getElementById('ioReport');
+      if (!el) return;
+      if (!lastImportReport) {
+        el.textContent = t('ioReportEmpty');
+        return;
+      }
+      const r = lastImportReport;
+      const lines = [];
+      if (r.kind === 'roundtrip') {
+        lines.push(r.ok ? t('ioReportRoundTripOk', r.nodeCount) : t('ioReportRoundTripFail'));
+      } else {
+        lines.push(t('ioReportImported', r.sourceVersion || t('ioNoVersion'), r.container, r.nodeCount));
+      }
+      const seen = new Set();
+      (r.warnings || []).forEach(w => {
+        const text = t(w.code, ...w.args);
+        if (!seen.has(text)) { seen.add(text); lines.push('• ' + text); }
+      });
+      el.innerHTML = lines.map(l => `<div>${escapeHtml(l)}</div>`).join('');
+    }
+
+    function applyImportedStrategy(result) {
+      if (result.strategyName) {
+        document.getElementById('strategyNameInput').value = result.strategyName;
+      }
+      strategyNodes = result.nodes;
+      importedExtraMeta = result.extraMeta || {};
+      lastImportReport = {
+        kind: 'import',
+        sourceVersion: result.sourceVersion,
+        container: result.container,
+        nodeCount: result.nodes.length,
+        warnings: result.warnings
+      };
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      renderImportReport();
+      if (currentMainTab === 'chart') drawStrategyChart();
+      showToast(t('toastImported'), 'success');
+    }
+
+    function importFromText(text) {
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch (err) {
+        showToast(t('toastImportParseFail', err.message), 'error');
+        return;
+      }
+      const result = parseStrategyImport(parsed);
+      if (!result.ok) {
+        showToast(t('toastImportInvalid'), 'error');
+        return;
+      }
+      applyImportedStrategy(result);
+    }
+
+    function importFromPaste() {
+      const text = document.getElementById('ioPasteInput')?.value || '';
+      if (!text.trim()) return;
+      importFromText(text);
+    }
+
+    function copyIoJson() {
+      const text = document.getElementById('ioJsonPreview')?.textContent || '';
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+        showToast(t('toastCopiedOutput'), 'success');
+      } catch (e) {
+        showToast(t('toastCopyFailSelect'), 'error');
+      }
+      document.body.removeChild(temp);
+    }
+
+    function runRoundTripCheck() {
+      const strategyName = document.getElementById('strategyNameInput')?.value || '';
+      const result = roundTripCheckData(strategyName, strategyNodes, importedExtraMeta);
+      lastImportReport = {
+        kind: 'roundtrip',
+        ok: result.ok,
+        nodeCount: result.nodeCount,
+        warnings: result.warnings
+      };
+      renderImportReport();
+      showToast(result.ok ? t('ioReportRoundTripOk', result.nodeCount) : t('ioReportRoundTripFail'),
+        result.ok ? 'success' : 'error');
+    }
+
     function importJSON(event) {
       const file = event.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = function(e) {
-        try {
-          const parsed = JSON.parse(e.target.result);
-          const rawNodes = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.nodes) ? parsed.nodes : null);
-          if (rawNodes) {
-            if (parsed && parsed.strategyName) {
-              document.getElementById('strategyNameInput').value = parsed.strategyName;
-            }
-            strategyNodes = rawNodes.map((n, idx) => normalizeNodeSchema(n, idx));
-            syncAutoVariableNames();
-            evaluateStrategyOnMarket();
-            renderCanvas();
-            renderVariablePool();
-            renderOutputs();
-            if (currentMainTab === 'chart') drawStrategyChart();
-            showToast(t('toastImported'), 'success');
-          } else {
-            showToast(t('toastImportInvalid'), 'error');
-          }
-        } catch (err) {
-          showToast(t('toastImportParseFail', err.message), 'error');
-        }
-      };
+      reader.onload = function(e) { importFromText(e.target.result); };
       reader.readAsText(file);
       event.target.value = '';
     }
