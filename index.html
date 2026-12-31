@@ -4,8 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>量化交易策略流程分析与条件构建器</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- Tailwind CSS Play CDN v3.4.17, vendored unmodified (MIT). See THIRD-PARTY-NOTICES.txt -->
+  <script src="vendor/tailwindcss-3.4.17.js"></script>
+  <!-- Inter + JetBrains Mono, vendored (SIL OFL 1.1). See THIRD-PARTY-NOTICES.txt -->
+  <link href="vendor/fonts.css" rel="stylesheet">
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -488,6 +490,10 @@
 
   </main>
 
+  <footer class="max-w-[1600px] w-full mx-auto px-4 sm:px-6 pb-6 text-sm text-slate-400 dark:text-slate-500">
+    <a href="THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener" class="hover:underline" data-i18n="openSourceLicences">开源许可证</a>
+  </footer>
+
   <script>
     // ==========================================
     // 0. 国际化 (i18n)：EN / 中文 界面语言
@@ -511,6 +517,7 @@
         resetDefaultTitle: '恢复默认示例',
         themeTitle: '切换深色/浅色主题',
         langToggleTitle: '切换界面语言 / Switch language',
+        openSourceLicences: '开源许可证',
         paletteTitle: '策略模块组件库',
         paletteHint: '点击或拖拽添加',
         paletteDesc: '所有条件（指标形态、价格比较、变量运算）已合并为统一条件节点，可在卡片内自由切换。',
@@ -694,6 +701,7 @@
         resetDefaultTitle: 'Restore the default example',
         themeTitle: 'Toggle dark/light theme',
         langToggleTitle: 'Switch language / 切换界面语言',
+        openSourceLicences: 'Open-source licences',
         paletteTitle: 'Strategy Module Library',
         paletteHint: 'Click or drag to add',
         paletteDesc: 'All conditions (indicator patterns, price comparisons, variable math) are unified into one condition node, switchable inside each card.',

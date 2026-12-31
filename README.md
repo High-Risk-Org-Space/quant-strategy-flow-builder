@@ -34,6 +34,6 @@ Everything runs locally in your browser. There is no backend and no account; not
 
 ## Tech / 技术
 
-Single `index.html` (Tailwind via CDN, vanilla JS, canvas chart). No build tooling.
+Single `index.html` (vanilla JS, canvas chart), no build tooling. Third-party assets are vendored and pinned in `vendor/` — Tailwind CSS Play CDN v3.4.17 (MIT) and the Inter / JetBrains Mono fonts (SIL OFL 1.1) — so the page loads no external resources. See [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) for versions, sources, hashes, and licence texts.
 
-单个 `index.html`（Tailwind CDN、原生 JS、Canvas 图表），无构建工具。
+单个 `index.html`（原生 JS、Canvas 图表），无构建工具。第三方资源已固定版本并内置于 `vendor/`——Tailwind CSS Play CDN v3.4.17（MIT）与 Inter / JetBrains Mono 字体（SIL OFL 1.1）——页面不加载任何外部资源。版本、来源、哈希与许可证文本见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
