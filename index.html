@@ -1,0 +1,3554 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>量化交易策略流程分析与条件构建器</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Microsoft YaHei', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.4);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.7);
+    }
+
+    .node-card {
+      transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+    }
+    .node-card.dragging {
+      opacity: 0.45;
+      transform: scale(0.98);
+    }
+    .canvas-bg {
+      background-image: radial-gradient(rgba(148, 163, 184, 0.25) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    .dark .canvas-bg {
+      background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    .chart-fullscreen {
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: 60 !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      border-radius: 0 !important;
+      margin: 0 !important;
+      display: flex !important;
+      flex-direction: column !important;
+    }
+    .chart-fullscreen #chartWrapper {
+      flex: 1 !important;
+      height: auto !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col font-sans text-sm antialiased selection:bg-blue-500 selection:text-white">
+
+  <!-- 顶部导航栏 -->
+  <header class="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 py-3">
+    <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      <!-- 品牌与标题 -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white" data-i18n="appTitle">量化策略时序分析与条件构建器</h1>
+            <span class="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-medium bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+              Unified Step Flow v2.0
+            </span>
+          </div>
+          <p class="text-sm text-slate-500 dark:text-slate-400 hidden sm:block" data-i18n="appSubtitle">统一条件步骤 · 价格/指标/变量运算 · 可选变量捕获 · 跨版本导入导出</p>
+        </div>
+      </div>
+
+      <!-- 主工作区视图切换 Tabs -->
+      <nav class="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700" aria-label="Workspace Tabs">
+        <button id="mainTabBuilderBtn" onclick="switchMainTab('builder')"
+          class="px-3.5 py-2 rounded-lg text-sm font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs transition cursor-pointer" data-i18n="tabBuilder">
+          1. 策略流编排
+        </button>
+        <button id="mainTabChartBtn" onclick="switchMainTab('chart')"
+          class="px-3.5 py-2 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer" data-i18n="tabChart">
+          2. 动态价格与指标图
+        </button>
+        <button id="mainTabExportBtn" onclick="switchMainTab('export')"
+          class="px-3.5 py-2 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer" data-i18n="tabExport">
+          3. 限定条件与导出
+        </button>
+      </nav>
+
+      <!-- 顶部全局工具栏 -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <select id="presetSelect" onchange="loadPreset(this.value)" title="切换策略模板" data-i18n-title="presetTitle"
+          class="text-sm bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
+          <option value="macd_resonance" data-i18n="presetMacdResonance">预设：4H MACD高点触柱 → 15M低点买入</option>
+          <option value="macd_short" data-i18n="presetMacdShort">预设：4H MACD低点触柱 → 15M高点做空</option>
+          <option value="trend_breakout" data-i18n="presetTrendBreakout">预设：1D EMA多头 → 1H收阳(Close&gt;=Open) → 15M突破</option>
+        </select>
+
+        <!-- 导入 JSON -->
+        <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition shadow-xs">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+          </svg>
+          <span class="hidden sm:inline" data-i18n="importJson">导入JSON</span>
+          <input type="file" id="importJsonInput" accept=".json" class="hidden" onchange="importJSON(event)" />
+        </label>
+
+        <!-- 重置默认 -->
+        <button onclick="resetToDefault()" title="恢复默认示例" data-i18n-title="resetDefaultTitle"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          <span class="hidden xl:inline" data-i18n="resetDefault">重置默认</span>
+        </button>
+
+        <!-- 界面语言切换 EN / 中文 -->
+        <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700" role="group" aria-label="Language / 语言" data-i18n-title="langToggleTitle" title="切换界面语言 / Switch language">
+          <button type="button" id="langEnBtn" onclick="setLanguage('en')" aria-pressed="false"
+            class="px-2.5 py-1 rounded-md text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer">EN</button>
+          <button type="button" id="langZhBtn" onclick="setLanguage('zh')" aria-pressed="true"
+            class="px-2.5 py-1 rounded-md text-sm font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs transition cursor-pointer">中文</button>
+        </div>
+
+        <!-- 深浅色切换 -->
+        <button onclick="toggleTheme()" id="themeToggleBtn" title="切换深色/浅色主题" data-i18n-title="themeTitle"
+          class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer">
+          <svg id="sunIcon" class="w-4 h-4 hidden dark:block text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+          </svg>
+          <svg id="moonIcon" class="w-4 h-4 block dark:hidden text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 提示消息横幅 -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- 主工作区容器 -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-4 sm:p-6">
+
+    <!-- ========================================== -->
+    <!-- 视图 TAB 1：策略流编排 (统一精简组件库 + 可拖拽画布) -->
+    <!-- ========================================== -->
+    <div id="viewBuilderTab" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- 左侧边栏：模块化组件库与可折叠变量池 (4列) -->
+      <aside class="lg:col-span-4 flex flex-col gap-5">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+              <span data-i18n="paletteTitle">策略模块组件库</span>
+            </h2>
+            <span class="text-sm text-slate-400" data-i18n="paletteHint">点击或拖拽添加</span>
+          </div>
+
+          <p class="text-sm text-slate-500 dark:text-slate-400 mb-4 leading-relaxed" data-i18n="paletteDesc">
+            所有条件（指标形态、价格比较、变量运算）已合并为统一条件节点，可在卡片内自由切换。
+          </p>
+
+          <!-- 可拖拽组件列表 -->
+          <div class="space-y-3">
+            <!-- 组件 1：统一策略条件节点 -->
+            <div draggable="true" ondragstart="handlePaletteDragStart(event, 'condition')" onclick="addNode('condition')"
+              class="group cursor-grab active:cursor-grabbing p-4 rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:border-blue-400 transition select-none">
+              <div class="flex items-center justify-between mb-1">
+                <span class="inline-flex items-center gap-1.5 text-sm font-bold text-blue-700 dark:text-blue-300">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                  </svg>
+                  <span data-i18n="paletteCondition">策略条件步骤节点</span>
+                </span>
+                <span class="text-sm font-semibold text-blue-600 dark:text-blue-400" data-i18n="add">+ 添加</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400" data-i18n="paletteConditionDesc">支持指标形态信号，或一键切换为价格/变量数学比较（如 1H LiveClose &gt;= LiveOpen）。</p>
+            </div>
+
+            <!-- 组件 2：逻辑时序 -->
+            <div draggable="true" ondragstart="handlePaletteDragStart(event, 'logic')" onclick="addNode('logic')"
+              class="group cursor-grab active:cursor-grabbing p-4 rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:border-amber-400 transition select-none">
+              <div class="flex items-center justify-between mb-1">
+                <span class="inline-flex items-center gap-1.5 text-sm font-bold text-amber-700 dark:text-amber-300">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
+                  </svg>
+                  <span data-i18n="paletteLogic">逻辑时序 / 状态过滤器</span>
+                </span>
+                <span class="text-sm font-semibold text-amber-600 dark:text-amber-400" data-i18n="add">+ 添加</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400" data-i18n="paletteLogicDesc">插入时序关系（THEN 随后发生 / AND 同时满足 / 失效重置）。</p>
+            </div>
+
+            <!-- 组件 4：交易执行 -->
+            <div draggable="true" ondragstart="handlePaletteDragStart(event, 'execution')" onclick="addNode('execution')"
+              class="group cursor-grab active:cursor-grabbing p-4 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:border-emerald-400 transition select-none">
+              <div class="flex items-center justify-between mb-1">
+                <span class="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                  </svg>
+                  <span data-i18n="paletteExec">交易执行与风控终端</span>
+                </span>
+                <span class="text-sm font-semibold text-emerald-600 dark:text-emerald-400" data-i18n="add">+ 添加</span>
+              </div>
+              <p class="text-sm text-slate-600 dark:text-slate-400" data-i18n="paletteExecDesc">设定买入/做空/平仓，并支持引用变量公式计算止损止盈。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 可折叠的全局自定义变量池监视器 -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+          <div class="flex items-center justify-between">
+            <button onclick="toggleVariablePoolPanel()" class="flex items-center gap-2 text-left focus:outline-none cursor-pointer group">
+              <span class="w-2.5 h-2.5 rounded-full bg-cyan-500"></span>
+              <h3 class="text-base font-bold text-cyan-700 dark:text-cyan-400 group-hover:underline" data-i18n="varPoolTitle">
+                策略自定义变量池
+              </h3>
+              <span id="varPoolCountBadge" class="px-2 py-0.5 rounded-full text-sm font-mono font-semibold bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800">0</span>
+            </button>
+            <button onclick="toggleVariablePoolPanel()" id="varPoolToggleBtn"
+              class="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer">
+              收起变量面板
+            </button>
+          </div>
+
+          <div id="variablePoolBody" class="mt-3">
+            <p class="text-sm text-slate-500 dark:text-slate-400 mb-3 leading-relaxed" data-i18n-html="varPoolDescHtml">
+              变量捕获为可选项；开启后自动生成变量名（重名自动加后缀），点击卡片可复制 <code class="text-cyan-600 dark:text-cyan-300 font-mono">{变量名}</code>。
+            </p>
+            <div id="variablePoolList" class="space-y-2"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右侧主画布：可视化可拖拽顺序流程图 (8列) -->
+      <section class="lg:col-span-8 flex flex-col">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col overflow-hidden">
+          <!-- 画布头部 -->
+          <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900/70">
+            <div class="flex items-center gap-2.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              <h2 class="text-base font-bold text-slate-900 dark:text-white" data-i18n="canvasTitle">策略顺序分析画布</h2>
+              <span id="nodeCountBadge" class="px-2.5 py-0.5 text-sm font-semibold rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">0 个节点</span>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button onclick="addNode('condition')" class="text-sm font-semibold px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition shadow-xs cursor-pointer" data-i18n="addConditionStep">
+                + 条件步骤
+              </button>
+              <button onclick="addNode('execution')" class="text-sm font-semibold px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs cursor-pointer" data-i18n="addActionRisk">
+                + 动作/风控
+              </button>
+              <button onclick="switchMainTab('chart')" class="text-sm font-semibold px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white dark:bg-slate-700 dark:hover:bg-slate-600 transition shadow-xs cursor-pointer" data-i18n="viewChart">
+                查看动态图表 →
+              </button>
+            </div>
+          </div>
+
+          <!-- 策略名称输入栏 -->
+          <div class="px-5 py-3 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-900 flex items-center gap-3">
+            <span class="text-sm font-semibold text-slate-500 shrink-0" data-i18n="strategyNameLabel">策略名称:</span>
+            <input type="text" id="strategyNameInput" value="4H高点触柱确认_15M低点触柱顺势做多策略" oninput="renderOutputs()"
+              class="w-full text-base font-bold text-slate-800 dark:text-slate-100 bg-transparent focus:outline-none focus:bg-slate-50 dark:focus:bg-slate-800/60 px-2.5 py-1.5 rounded-lg transition" />
+          </div>
+
+          <!-- 核心拖拽画布区 -->
+          <div id="flowCanvas"
+            ondragover="handleCanvasDragOver(event)"
+            ondrop="handleCanvasDrop(event)"
+            class="p-5 sm:p-6 canvas-bg overflow-y-auto max-h-[780px] space-y-1.5">
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 视图 TAB 2：动态价格与策略触发时序图 -->
+    <!-- ========================================== -->
+    <div id="viewChartTab" class="hidden">
+      <div id="chartCardContainer" class="bg-slate-900 text-slate-100 rounded-2xl border border-slate-800 shadow-lg flex flex-col overflow-hidden">
+        <!-- 图表顶栏 -->
+        <div class="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-950/80">
+          <div class="flex items-center gap-3 flex-wrap">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+              <h3 class="text-base font-bold text-white" data-i18n="chartTitle">动态价格与策略触发时序图</h3>
+            </div>
+            <span id="simStatusBadge" class="px-2.5 py-0.5 rounded-md text-sm font-mono font-semibold bg-emerald-950 text-emerald-300 border border-emerald-800">
+              已完成信号共振
+            </span>
+          </div>
+
+          <!-- 图表控制工具条 -->
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="flex items-center bg-slate-800 rounded-lg p-1 border border-slate-700">
+              <span class="text-sm text-slate-400 px-2" data-i18n="timeframeLabel">周期:</span>
+              <button onclick="setChartTimeframe('15M')" id="tfBtn_15M" class="px-2.5 py-1 rounded-md text-sm font-mono font-bold bg-cyan-600 text-white transition cursor-pointer">15M</button>
+              <button onclick="setChartTimeframe('1H')" id="tfBtn_1H" class="px-2.5 py-1 rounded-md text-sm font-mono font-semibold text-slate-300 hover:text-white transition cursor-pointer">1H</button>
+              <button onclick="setChartTimeframe('4H')" id="tfBtn_4H" class="px-2.5 py-1 rounded-md text-sm font-mono font-semibold text-slate-300 hover:text-white transition cursor-pointer">4H</button>
+            </div>
+
+            <div class="flex items-center bg-slate-800 rounded-lg p-1 border border-slate-700">
+              <button onclick="zoomChart(-1)" title="放大 K 线 (Zoom In)" data-i18n-title="zoomInTitle" data-i18n="zoomIn" class="px-2.5 py-1 rounded-md text-sm font-bold text-slate-200 hover:bg-slate-700 transition cursor-pointer">＋ 放大</button>
+              <button onclick="zoomChart(1)" title="缩小 K 线 (Zoom Out)" data-i18n-title="zoomOutTitle" data-i18n="zoomOut" class="px-2.5 py-1 rounded-md text-sm font-bold text-slate-200 hover:bg-slate-700 transition cursor-pointer">－ 缩小</button>
+              <button onclick="resetChartZoom()" title="重置缩放" data-i18n-title="zoomResetTitle" data-i18n="zoomReset" class="px-2.5 py-1 rounded-md text-sm font-medium text-slate-400 hover:text-white transition cursor-pointer">重置</button>
+            </div>
+
+            <button onclick="togglePlayback()" id="playPauseBtn"
+              class="px-3 py-2 rounded-lg text-sm font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition flex items-center gap-1.5 cursor-pointer">
+              <span id="playPauseIcon">▶</span>
+              <span id="playPauseText" data-i18n="playback">回放推演</span>
+            </button>
+            <button onclick="regenerateMarketScenario()"
+              class="px-3 py-2 rounded-lg text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer" data-i18n="switchScenario">
+              ↻ 切换行情
+            </button>
+
+            <button onclick="toggleChartFullscreen()" id="fullscreenChartBtn"
+              class="px-3 py-2 rounded-lg text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition flex items-center gap-1.5 cursor-pointer">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+              </svg>
+              <span id="fullscreenBtnText" data-i18n="fullscreen">全屏模式</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 主图技术指标叠加开关条 -->
+        <div class="px-5 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-sm font-semibold text-slate-400" data-i18n="overlayLabel">主图叠加指标显隐:</span>
+            <button onclick="toggleIndicatorOverlay('macdOverlay')" id="indToggle_macdOverlay"
+              class="px-3 py-1 rounded-lg text-sm font-semibold bg-blue-600/30 text-blue-300 border border-blue-500/60 transition cursor-pointer">
+              ✓ MACD 柱与快慢线 (4H & 15M)
+            </button>
+            <button onclick="toggleIndicatorOverlay('emaOverlay')" id="indToggle_emaOverlay"
+              class="px-3 py-1 rounded-lg text-sm font-semibold bg-amber-600/30 text-amber-300 border border-amber-500/60 transition cursor-pointer">
+              ✓ EMA20 均线
+            </button>
+            <button onclick="toggleIndicatorOverlay('bollOverlay')" id="indToggle_bollOverlay"
+              class="px-3 py-1 rounded-lg text-sm font-semibold bg-purple-600/30 text-purple-300 border border-purple-500/60 transition cursor-pointer">
+              ✓ 布林带 (BOLL)
+            </button>
+          </div>
+
+          <div id="hoverBarSnapshot" class="font-mono text-sm text-slate-300 flex items-center gap-4">
+            <span><span data-i18n="priceLabel">价格:</span> <strong class="text-white" id="snapPrice">--</strong></span>
+            <span>4H_MACD: <strong class="text-blue-400" id="snapMacd4h">--</strong></span>
+            <span>15M_MACD: <strong class="text-indigo-400" id="snapMacd15m">--</strong></span>
+          </div>
+        </div>
+
+        <!-- 时间轴播放进度条 -->
+        <div class="px-5 py-2.5 bg-slate-900/90 border-b border-slate-800/80 flex items-center gap-3">
+          <span class="text-sm text-slate-400 font-mono shrink-0" data-i18n="timelineLabel">时间轴推演:</span>
+          <input type="range" id="timelineScrubber" min="10" max="119" value="119" oninput="handleScrubberChange(this.value)"
+            class="w-full accent-cyan-400 cursor-pointer h-2 bg-slate-800 rounded-lg" />
+          <span id="scrubberTimeLabel" class="font-mono text-sm text-cyan-300 shrink-0">T+120 (15M)</span>
+        </div>
+
+        <!-- Canvas 交互图表容器 -->
+        <div class="relative w-full h-[540px] bg-slate-950 select-none" id="chartWrapper">
+          <canvas id="strategyChartCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+          <div id="chartTooltip" class="hidden pointer-events-none absolute z-20 bg-slate-900/95 backdrop-blur-xs border border-slate-700 rounded-xl p-3 text-sm shadow-xl text-slate-200 min-w-[210px]"></div>
+        </div>
+
+        <!-- 图例与变量快照栏 -->
+        <div class="px-5 py-3 bg-slate-950/90 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-400">
+          <div class="flex flex-wrap items-center gap-4">
+            <span class="flex items-center gap-1.5"><i class="w-3 h-3 rounded-full bg-blue-500 inline-block"></i> <span data-i18n="legendFirst">首个条件触发</span></span>
+            <span class="flex items-center gap-1.5"><i class="w-3 h-3 rounded-full bg-indigo-400 inline-block"></i> <span data-i18n="legendLater">后续条件触发</span></span>
+            <span class="flex items-center gap-1.5"><i class="w-3 h-3 rounded-full bg-emerald-400 inline-block"></i> <span data-i18n="legendExec">执行买入/做空</span></span>
+            <span class="flex items-center gap-1.5"><i class="w-4 h-0.5 bg-rose-500 inline-block"></i> <span data-i18n="legendSl">动态止损线</span></span>
+            <span class="flex items-center gap-1.5"><i class="w-4 h-0.5 bg-emerald-400 inline-block"></i> <span data-i18n="legendTp">动态止盈线</span></span>
+            <span class="text-slate-500" data-i18n="legendHint">(支持鼠标滚轮缩放 · 按住左右拖拽平移视野)</span>
+          </div>
+          <div id="chartCapturedSummary" class="font-mono text-cyan-300 text-sm"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 视图 TAB 3：实时限定条件汇总与多格式导出 -->
+    <!-- ========================================== -->
+    <div id="viewExportTab" class="hidden">
+      <div class="max-w-5xl mx-auto bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900/70">
+          <h2 class="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <svg class="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            <span data-i18n="exportTitle">限定条件实时解析与多格式导出</span>
+          </h2>
+
+          <div class="inline-flex rounded-xl bg-slate-200/70 dark:bg-slate-800 p-1 text-sm">
+            <button id="tabTextBtn" onclick="switchOutputTab('text')"
+              class="px-3.5 py-1.5 rounded-lg font-bold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs transition cursor-pointer" data-i18n="outputTabText">
+              条件清单
+            </button>
+            <button id="tabPseudoBtn" onclick="switchOutputTab('pseudo')"
+              class="px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer" data-i18n="outputTabPseudo">
+              伪代码状态机
+            </button>
+            <button id="tabJsonBtn" onclick="switchOutputTab('json')"
+              class="px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer" data-i18n="outputTabJson">
+              JSON 配置
+            </button>
+          </div>
+        </div>
+
+        <div class="p-5 sm:p-6 flex-1 flex flex-col gap-4">
+          <div id="outputTextView" class="space-y-4 flex-1 flex flex-col">
+            <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 space-y-3" id="structuredChecklist"></div>
+
+            <div class="flex-1 flex flex-col">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm font-semibold text-slate-600 dark:text-slate-300" data-i18n="plainTextLabel">标准限定条件文本（可直接复制用于交易计划 / AI 提示词）</span>
+              </div>
+              <textarea id="plainTextOutput" readonly rows="11"
+                class="w-full flex-1 font-mono text-sm leading-relaxed p-4 rounded-xl bg-slate-900 text-slate-100 dark:bg-slate-950 border border-slate-700 focus:outline-none resize-y"></textarea>
+            </div>
+          </div>
+
+          <div id="outputPseudoView" class="hidden flex-1 flex flex-col">
+            <div class="text-sm text-slate-500 dark:text-slate-400 mb-2" data-i18n="pseudoDesc">
+              基于当前时序状态机与自定义变量生成的量化回测逻辑参考：
+            </div>
+            <pre id="pseudoCodeOutput"
+              class="flex-1 font-mono text-sm leading-relaxed p-4 rounded-xl bg-slate-900 text-emerald-300 dark:bg-slate-950 border border-slate-700 overflow-x-auto whitespace-pre-wrap"></pre>
+          </div>
+
+          <div id="outputJsonView" class="hidden flex-1 flex flex-col">
+            <div class="text-sm text-slate-500 dark:text-slate-400 mb-2" data-i18n="jsonDesc">
+              标准结构化 JSON 数据（兼容旧版与新版 v2.0 导入导出）：
+            </div>
+            <pre id="jsonCodeOutput"
+              class="flex-1 font-mono text-sm leading-relaxed p-4 rounded-xl bg-slate-900 text-sky-300 dark:bg-slate-950 border border-slate-700 overflow-x-auto whitespace-pre-wrap"></pre>
+          </div>
+        </div>
+
+        <div class="p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/90 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <button onclick="copyCurrentOutput()"
+            class="w-full sm:w-auto py-2.5 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm shadow-blue-600/20 transition cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/>
+            </svg>
+            <span data-i18n="copyCurrent">一键复制当前限定条件</span>
+          </button>
+
+          <div class="grid grid-cols-3 gap-2.5 w-full sm:w-auto">
+            <button onclick="exportFile('txt')"
+              class="py-2.5 px-4 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center transition cursor-pointer" data-i18n="exportTxt">
+              导出 .TXT
+            </button>
+            <button onclick="exportFile('md')"
+              class="py-2.5 px-4 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center transition cursor-pointer" data-i18n="exportMd">
+              导出 .MD
+            </button>
+            <button onclick="exportFile('json')"
+              class="py-2.5 px-4 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center transition cursor-pointer" data-i18n="exportJson">
+              导出 .JSON
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // ==========================================
+    // 0. 国际化 (i18n)：EN / 中文 界面语言
+    // 注意：节点数据中存储的中文值（指标、信号、约束、止损/止盈模式等）
+    // 是 JSON 导入导出的键，永远不改写；这里只翻译显示文本。
+    // ==========================================
+    const I18N = {
+      zh: {
+        docTitle: '量化交易策略流程分析与条件构建器',
+        appTitle: '量化策略时序分析与条件构建器',
+        appSubtitle: '统一条件步骤 · 价格/指标/变量运算 · 可选变量捕获 · 跨版本导入导出',
+        tabBuilder: '1. 策略流编排',
+        tabChart: '2. 动态价格与指标图',
+        tabExport: '3. 限定条件与导出',
+        presetTitle: '切换策略模板',
+        presetMacdResonance: '预设：4H MACD高点触柱 → 15M低点买入',
+        presetMacdShort: '预设：4H MACD低点触柱 → 15M高点做空',
+        presetTrendBreakout: '预设：1D EMA多头 → 1H收阳(Close>=Open) → 15M突破',
+        importJson: '导入JSON',
+        resetDefault: '重置默认',
+        resetDefaultTitle: '恢复默认示例',
+        themeTitle: '切换深色/浅色主题',
+        langToggleTitle: '切换界面语言 / Switch language',
+        paletteTitle: '策略模块组件库',
+        paletteHint: '点击或拖拽添加',
+        paletteDesc: '所有条件（指标形态、价格比较、变量运算）已合并为统一条件节点，可在卡片内自由切换。',
+        paletteCondition: '策略条件步骤节点',
+        add: '+ 添加',
+        paletteConditionDesc: '支持指标形态信号，或一键切换为价格/变量数学比较（如 1H LiveClose >= LiveOpen）。',
+        paletteLogic: '逻辑时序 / 状态过滤器',
+        paletteLogicDesc: '插入时序关系（THEN 随后发生 / AND 同时满足 / 失效重置）。',
+        paletteExec: '交易执行与风控终端',
+        paletteExecDesc: '设定买入/做空/平仓，并支持引用变量公式计算止损止盈。',
+        varPoolTitle: '策略自定义变量池',
+        varPoolCollapse: '收起变量面板',
+        varPoolExpand: '展开变量面板',
+        varPoolDescHtml: '变量捕获为可选项；开启后自动生成变量名（重名自动加后缀），点击卡片可复制 <code class="text-cyan-600 dark:text-cyan-300 font-mono">{变量名}</code>。',
+        canvasTitle: '策略顺序分析画布',
+        nodeCount: '{0} 个节点',
+        addConditionStep: '+ 条件步骤',
+        addActionRisk: '+ 动作/风控',
+        viewChart: '查看动态图表 →',
+        strategyNameLabel: '策略名称:',
+        chartTitle: '动态价格与策略触发时序图',
+        simDone: '已完成信号共振',
+        timeframeLabel: '周期:',
+        zoomIn: '＋ 放大',
+        zoomInTitle: '放大 K 线 (Zoom In)',
+        zoomOut: '－ 缩小',
+        zoomOutTitle: '缩小 K 线 (Zoom Out)',
+        zoomReset: '重置',
+        zoomResetTitle: '重置缩放',
+        playback: '回放推演',
+        pausePlayback: '暂停回放',
+        switchScenario: '↻ 切换行情',
+        fullscreen: '全屏模式',
+        exitFullscreen: '退出全屏 (ESC)',
+        overlayLabel: '主图叠加指标显隐:',
+        overlayMacd: 'MACD 柱与快慢线 (4H & 15M)',
+        overlayEma: 'EMA20 均线',
+        overlayBoll: '布林带 (BOLL)',
+        priceLabel: '价格:',
+        timelineLabel: '时间轴推演:',
+        legendFirst: '首个条件触发',
+        legendLater: '后续条件触发',
+        legendExec: '执行买入/做空',
+        legendSl: '动态止损线',
+        legendTp: '动态止盈线',
+        legendHint: '(支持鼠标滚轮缩放 · 按住左右拖拽平移视野)',
+        exportTitle: '限定条件实时解析与多格式导出',
+        outputTabText: '条件清单',
+        outputTabPseudo: '伪代码状态机',
+        outputTabJson: 'JSON 配置',
+        plainTextLabel: '标准限定条件文本（可直接复制用于交易计划 / AI 提示词）',
+        pseudoDesc: '基于当前时序状态机与自定义变量生成的量化回测逻辑参考：',
+        jsonDesc: '标准结构化 JSON 数据（兼容旧版与新版 v2.0 导入导出）：',
+        copyCurrent: '一键复制当前限定条件',
+        exportTxt: '导出 .TXT',
+        exportMd: '导出 .MD',
+        exportJson: '导出 .JSON',
+        emptyCanvasTitle: '当前策略画布为空',
+        emptyCanvasDesc: '请从左侧组件库点击或拖拽模块到此处开始构建您的交易策略流。',
+        moveUp: '上移',
+        moveDown: '下移',
+        duplicate: '复制',
+        duplicateTitle: '克隆重复此节点',
+        delete: '删除',
+        deleteTitle: '删除节点',
+        dragSortTitle: '按住上下拖拽排序',
+        modeIndicator: '指标形态',
+        modeVarOp: '价格/变量运算',
+        timeframeField: '时间周期',
+        indicatorField: '指标 / 结构',
+        signalField: '触发信号',
+        operatorTitle: '运算符',
+        exclusiveLabel: '排他限定:',
+        includeLiveBar: '✓ 含当前未收盘Bar',
+        closedBarsOnly: '仅已收盘Bar',
+        extraInequalityOn: '✓ 附加不等式',
+        extraInequalityAdd: '+ 附加不等式',
+        capturedVarBtn: '✓ 已存变量 {{0}}',
+        captureVarBtn: '+ 捕获变量 (可选)',
+        customConstraintPlaceholder: '输入自定义否定/排他限定条件（可引用变量）...',
+        refRulePlaceholder: '如 Open、PrevClose 或 {4h_macd_peak_high}',
+        captureBaseLabel: '取值基准 K 线',
+        triggerBar: '条件触发 Bar',
+        liveBar: '当前实时 Bar',
+        capturePointLabel: '捕获点位 (或点击上方圆点)',
+        varNameLabel: '变量名',
+        manualLock: '(手动锁定)',
+        autoName: '(自动命名)',
+        varNamePlaceholder: '自动生成变量名',
+        copy: '复制',
+        captureHint: '提示：直接点击上方右侧 K 线上的任意圆点，即可开启并绑定该步骤变量。',
+        enableCapture: '开启变量捕获',
+        logicCardTitle: '时序关系 / 排他过滤器',
+        logicPlaceholder: '补充过滤说明（如：期间不跌破前低）',
+        insertVarLabel: '插入变量:',
+        execActionLabel: '执行交易动作',
+        positionLabel: '仓位 / 资金管理规则',
+        slLabel: '止损设置 (Stop Loss)',
+        tpLabel: '止盈设置 (Take Profit)',
+        slPlaceholder: '如 {15m_macd_trough_low} * 0.992',
+        tpPlaceholder: '如 {4h_macd_peak_high} * 1.015',
+        quickRightLabel: '快捷右值(实时/上根Bar):',
+        barPresetLabel: 'K线阴阳预设:',
+        liveBull: '实时阳线 (LiveClose >= LiveOpen)',
+        liveBear: '实时阴线 (LiveClose <= LiveOpen)',
+        prevBull: '上根阳线 (PrevClose >= PrevOpen)',
+        prevBear: '上根阴线 (PrevClose <= PrevOpen)',
+        refPrevVarsLabel: '引用前置变量:',
+        leftValue: '左值 (Left)',
+        rightValue: '右值 (Right)',
+        expressionLabel: '表达式:',
+        varPoolEmpty: '暂无已启用变量（每个步骤可按需点击「+ 捕获变量」开启）。',
+        originLive: '实时Bar',
+        originTrigger: '触发Bar',
+        clickCopy: '点击复制',
+        miniClickCapture: '点击捕获点位 ({0})',
+        miniOriginLive: '当前实时 Bar (Live)',
+        miniOriginTrigger: '条件触发 Bar (Trigger)',
+        pointHigh: '1.最高 High',
+        pointOpen: '2.开盘 Open',
+        pointMid: '3.中位 Mid',
+        pointClose: '4.收盘 Close',
+        pointLow: '5.最低 Low',
+        pointIndicator: '6.{0}值',
+        unnamedStrategy: '未命名量化策略',
+        strategyNameLine: '【策略名称】{0}',
+        checklistHeading: '【执行顺序与限定条件清单】',
+        barScopeLive: '包含当前未收盘 K 线',
+        barScopeClosed: '仅确认已收盘 K 线',
+        originLiveShort: '当前实时Bar',
+        originTriggerShort: '条件触发Bar',
+        customExpr: '自定义表达式',
+        varOpCond: '[{0}] 满足价格/变量条件：{1} {2} {3}',
+        indicatorCond: '[{0}] {1} 出现「{2}」',
+        extraCond: '，且附加满足 {0} {1} {2}',
+        customExclusive: '自定义排他：{0}',
+        negText: '；限定约束：{0}',
+        negJoin: '，',
+        varCaptureText: '；捕获变量 {{0}} = {1} 的 {2}',
+        stepLine: '步骤 {0}（{1}）：{2}。',
+        logicLine: '↳ 时序衔接 [{0}]：{1}',
+        defaultLogicCondition: '按顺序严格承接',
+        execLine: '【最终执行】{0} | 仓位：{1} | 止损({2})：{3} | 止盈({4})：{5}',
+        defaultPosition: '默认',
+        notSet: '未设',
+        pseudoStrategy: '// 策略: {0}',
+        pseudoHeader: '// 自动生成的多周期状态机',
+        mdChecklist: '限定条件清单',
+        mdPseudo: '量化状态机伪代码',
+        toastReset: '已恢复默认策略模板',
+        toastAdded: '已添加新策略步骤',
+        toastDuplicated: '已克隆并追加该步骤',
+        toastCopiedVar: '已复制变量标签 {{0}}',
+        toastCopyFailManual: '复制失败，请手动复制',
+        toastCopiedOutput: '已成功复制当前限定条件内容',
+        toastCopyFailSelect: '复制失败，请手动全选复制',
+        toastExported: '已导出 {0}',
+        toastImported: '成功导入并兼容转换 JSON 策略配置',
+        toastImportInvalid: 'JSON 格式无效：未找到策略节点列表',
+        toastImportParseFail: '解析 JSON 失败：{0}',
+        toastScenario: '已切换新的模拟行情推演序列',
+        chartCapturedVars: '实时捕获变量: {0}',
+        chartNoCapturedVars: '当前策略未启用捕获变量',
+        chartExecute: '执行: {0} @ {1}',
+        tooltipOpenClose: '开/收:',
+        tooltipHighLow: '高/低:'
+      },
+      en: {
+        docTitle: 'Quantitative Trading Strategy Flow & Condition Builder',
+        appTitle: 'Quant Strategy Sequence Analysis & Condition Builder',
+        appSubtitle: 'Unified condition steps · Price/indicator/variable math · Optional variable capture · Cross-version import/export',
+        tabBuilder: '1. Strategy Flow',
+        tabChart: '2. Dynamic Price & Indicator Chart',
+        tabExport: '3. Conditions & Export',
+        presetTitle: 'Switch strategy preset',
+        presetMacdResonance: 'Preset: 4H MACD peak touch → 15M trough buy',
+        presetMacdShort: 'Preset: 4H MACD trough touch → 15M peak short',
+        presetTrendBreakout: 'Preset: 1D EMA uptrend → 1H bullish bar (Close>=Open) → 15M breakout',
+        importJson: 'Import JSON',
+        resetDefault: 'Reset',
+        resetDefaultTitle: 'Restore the default example',
+        themeTitle: 'Toggle dark/light theme',
+        langToggleTitle: 'Switch language / 切换界面语言',
+        paletteTitle: 'Strategy Module Library',
+        paletteHint: 'Click or drag to add',
+        paletteDesc: 'All conditions (indicator patterns, price comparisons, variable math) are unified into one condition node, switchable inside each card.',
+        paletteCondition: 'Strategy Condition Step Node',
+        add: '+ Add',
+        paletteConditionDesc: 'Indicator-pattern signals, or one-click switch to price/variable math comparison (e.g. 1H LiveClose >= LiveOpen).',
+        paletteLogic: 'Logic Sequence / State Filter',
+        paletteLogicDesc: 'Insert a sequence relation (THEN follows in order / AND holds simultaneously / invalidate & reset).',
+        paletteExec: 'Trade Execution & Risk Terminal',
+        paletteExecDesc: 'Set buy/short/close actions, with variable-formula stop loss and take profit.',
+        varPoolTitle: 'Custom Variable Pool',
+        varPoolCollapse: 'Collapse variables',
+        varPoolExpand: 'Expand variables',
+        varPoolDescHtml: 'Variable capture is optional; when enabled a variable name is auto-generated (suffix added on duplicates). Click a card to copy <code class="text-cyan-600 dark:text-cyan-300 font-mono">{variable}</code>.',
+        canvasTitle: 'Strategy Sequence Canvas',
+        nodeCount: '{0} nodes',
+        addConditionStep: '+ Condition Step',
+        addActionRisk: '+ Action / Risk',
+        viewChart: 'View Dynamic Chart →',
+        strategyNameLabel: 'Strategy name:',
+        chartTitle: 'Dynamic Price & Strategy Trigger Sequence Chart',
+        simDone: 'Signal resonance complete',
+        timeframeLabel: 'Timeframe:',
+        zoomIn: '＋ Zoom in',
+        zoomInTitle: 'Zoom in candles',
+        zoomOut: '－ Zoom out',
+        zoomOutTitle: 'Zoom out candles',
+        zoomReset: 'Reset',
+        zoomResetTitle: 'Reset zoom',
+        playback: 'Replay',
+        pausePlayback: 'Pause replay',
+        switchScenario: '↻ New scenario',
+        fullscreen: 'Fullscreen',
+        exitFullscreen: 'Exit fullscreen (ESC)',
+        overlayLabel: 'Main-chart overlays:',
+        overlayMacd: 'MACD histogram & lines (4H & 15M)',
+        overlayEma: 'EMA20 line',
+        overlayBoll: 'Bollinger Bands (BOLL)',
+        priceLabel: 'Price:',
+        timelineLabel: 'Timeline:',
+        legendFirst: 'First condition trigger',
+        legendLater: 'Later condition trigger',
+        legendExec: 'Execute buy/short',
+        legendSl: 'Dynamic stop-loss line',
+        legendTp: 'Dynamic take-profit line',
+        legendHint: '(Mouse wheel to zoom · drag left/right to pan)',
+        exportTitle: 'Live Condition Summary & Multi-Format Export',
+        outputTabText: 'Condition List',
+        outputTabPseudo: 'Pseudo-code State Machine',
+        outputTabJson: 'JSON Config',
+        plainTextLabel: 'Standard condition text (copy-ready for a trade plan / AI prompt)',
+        pseudoDesc: 'Quant backtest logic reference generated from the current sequence state machine and custom variables:',
+        jsonDesc: 'Standard structured JSON data (compatible with legacy and v2.0 import/export):',
+        copyCurrent: 'Copy current conditions',
+        exportTxt: 'Export .TXT',
+        exportMd: 'Export .MD',
+        exportJson: 'Export .JSON',
+        emptyCanvasTitle: 'The strategy canvas is empty',
+        emptyCanvasDesc: 'Click or drag modules from the library on the left to start building your strategy flow.',
+        moveUp: 'Move up',
+        moveDown: 'Move down',
+        duplicate: 'Duplicate',
+        duplicateTitle: 'Clone this node',
+        delete: 'Delete',
+        deleteTitle: 'Delete node',
+        dragSortTitle: 'Drag to reorder',
+        modeIndicator: 'Indicator Pattern',
+        modeVarOp: 'Price/Variable Math',
+        timeframeField: 'Timeframe',
+        indicatorField: 'Indicator / Structure',
+        signalField: 'Trigger Signal',
+        operatorTitle: 'Operator',
+        exclusiveLabel: 'Exclusion:',
+        includeLiveBar: '✓ Include live bar',
+        closedBarsOnly: 'Closed bars only',
+        extraInequalityOn: '✓ Extra inequality',
+        extraInequalityAdd: '+ Extra inequality',
+        capturedVarBtn: '✓ Stored {{0}}',
+        captureVarBtn: '+ Capture variable (optional)',
+        customConstraintPlaceholder: 'Enter a custom negative/exclusion condition (variables allowed)...',
+        refRulePlaceholder: 'e.g. Open, PrevClose or {4h_macd_peak_high}',
+        captureBaseLabel: 'Capture base bar',
+        triggerBar: 'Trigger bar',
+        liveBar: 'Current live bar',
+        capturePointLabel: 'Capture point (or click a dot above)',
+        varNameLabel: 'Variable name',
+        manualLock: '(manually locked)',
+        autoName: '(auto-named)',
+        varNamePlaceholder: 'Auto-generated variable name',
+        copy: 'Copy',
+        captureHint: 'Tip: click any dot on the candle at the right above to enable and bind this step\u2019s variable.',
+        enableCapture: 'Enable variable capture',
+        logicCardTitle: 'Sequence Relation / Exclusion Filter',
+        logicPlaceholder: 'Extra filter note (e.g. does not break the prior low meanwhile)',
+        insertVarLabel: 'Insert variable:',
+        execActionLabel: 'Trade action',
+        positionLabel: 'Position / money management rule',
+        slLabel: 'Stop Loss',
+        tpLabel: 'Take Profit',
+        slPlaceholder: 'e.g. {15m_macd_trough_low} * 0.992',
+        tpPlaceholder: 'e.g. {4h_macd_peak_high} * 1.015',
+        quickRightLabel: 'Quick right value (live/prev bar):',
+        barPresetLabel: 'Bar direction presets:',
+        liveBull: 'Live bullish bar (LiveClose >= LiveOpen)',
+        liveBear: 'Live bearish bar (LiveClose <= LiveOpen)',
+        prevBull: 'Prev bullish bar (PrevClose >= PrevOpen)',
+        prevBear: 'Prev bearish bar (PrevClose <= PrevOpen)',
+        refPrevVarsLabel: 'Reference prior variables:',
+        leftValue: 'Left value',
+        rightValue: 'Right value',
+        expressionLabel: 'Expression:',
+        varPoolEmpty: 'No variables enabled yet (enable per step via "+ Capture variable").',
+        originLive: 'Live bar',
+        originTrigger: 'Trigger bar',
+        clickCopy: 'Click to copy',
+        miniClickCapture: 'Click a capture point ({0})',
+        miniOriginLive: 'Current live bar',
+        miniOriginTrigger: 'Trigger bar',
+        pointHigh: '1. High',
+        pointOpen: '2. Open',
+        pointMid: '3. Mid',
+        pointClose: '4. Close',
+        pointLow: '5. Low',
+        pointIndicator: '6. {0} value',
+        unnamedStrategy: 'Untitled quant strategy',
+        strategyNameLine: '[Strategy] {0}',
+        checklistHeading: '[Execution order & condition list]',
+        barScopeLive: 'including the current live bar',
+        barScopeClosed: 'confirmed closed bars only',
+        originLiveShort: 'current live bar',
+        originTriggerShort: 'trigger bar',
+        customExpr: 'custom expression',
+        varOpCond: '[{0}] price/variable condition met: {1} {2} {3}',
+        indicatorCond: '[{0}] {1} shows "{2}"',
+        extraCond: ', and additionally {0} {1} {2}',
+        customExclusive: 'custom exclusion: {0}',
+        negText: '; constraints: {0}',
+        negJoin: ', ',
+        varCaptureText: '; capture variable {{0}} = {2} of the {1}',
+        stepLine: 'Step {0} ({1}): {2}.',
+        logicLine: '↳ Sequence [{0}]: {1}',
+        defaultLogicCondition: 'strictly sequential hand-off',
+        execLine: '[Execution] {0} | Position: {1} | Stop loss ({2}): {3} | Take profit ({4}): {5}',
+        defaultPosition: 'default',
+        notSet: 'not set',
+        pseudoStrategy: '// Strategy: {0}',
+        pseudoHeader: '// Auto-generated multi-timeframe state machine',
+        mdChecklist: 'Condition List',
+        mdPseudo: 'Quant State-Machine Pseudo-code',
+        toastReset: 'Default strategy preset restored',
+        toastAdded: 'New strategy step added',
+        toastDuplicated: 'Step cloned and appended',
+        toastCopiedVar: 'Copied variable tag {{0}}',
+        toastCopyFailManual: 'Copy failed, please copy manually',
+        toastCopiedOutput: 'Current conditions copied',
+        toastCopyFailSelect: 'Copy failed, please select all and copy manually',
+        toastExported: 'Exported {0}',
+        toastImported: 'JSON strategy config imported and converted',
+        toastImportInvalid: 'Invalid JSON: no strategy node list found',
+        toastImportParseFail: 'Failed to parse JSON: {0}',
+        toastScenario: 'Switched to a new simulated market sequence',
+        chartCapturedVars: 'Captured variables: {0}',
+        chartNoCapturedVars: 'No captured variables enabled in this strategy',
+        chartExecute: 'Execute: {0} @ {1}',
+        tooltipOpenClose: 'O/C:',
+        tooltipHighLow: 'H/L:'
+      }
+    };
+
+    // Stored Chinese data values -> English display text (display only).
+    const VALUE_LABELS_EN = {
+      'EMA均线': 'EMA',
+      '布林带 (BOLL)': 'Bollinger Bands (BOLL)',
+      '成交量 (VOL)': 'Volume (VOL)',
+      '价格结构': 'Price Structure',
+      '高点触柱': 'Histogram Peak Touch',
+      '低点触柱': 'Histogram Trough Touch',
+      '零轴上方金叉': 'Golden Cross Above Zero',
+      '零轴下方死叉': 'Death Cross Below Zero',
+      '向上突破关键位': 'Breakout Above Key Level',
+      '向下跌破关键位': 'Breakdown Below Key Level',
+      '回踩不破确认': 'Retest Holds (Confirmation)',
+      '底背离确立': 'Bullish Divergence Confirmed',
+      '顶背离确立': 'Bearish Divergence Confirmed',
+      '无（仅需满足当前触发条件）': 'None (current trigger only)',
+      '且期间无新的低点触柱': 'And no new histogram trough touch in between',
+      '且期间无新的高点触柱': 'And no new histogram peak touch in between',
+      '且价格保持在EMA20上方': 'And price stays above EMA20',
+      '且价格保持在EMA20下方': 'And price stays below EMA20',
+      '且MACD未跌破零轴': 'And MACD does not fall below zero',
+      '自定义否定/排他约束...': 'Custom negative/exclusion constraint...',
+      '引用自定义变量公式': 'Custom variable formula',
+      '固定百分比止损': 'Fixed-percentage stop loss',
+      'ATR 动态倍数止损': 'ATR-multiple stop loss',
+      '触发 K 线极值止损': 'Trigger-bar extreme stop loss',
+      '固定盈亏比 (R:R)': 'Fixed reward:risk (R:R)',
+      '固定百分比止盈': 'Fixed-percentage take profit',
+      '前高/前低目标位': 'Prior high/low target',
+      // Known preset / default node titles (display only; stored title unchanged)
+      '4H 高点触柱确认': '4H Histogram Peak Confirmation',
+      '15M 低点触柱触发': '15M Histogram Trough Trigger',
+      '顺势买入与动态风控执行': 'Trend-Following Buy & Dynamic Risk Execution',
+      '4H 低点触柱确认': '4H Histogram Trough Confirmation',
+      '15M 高点触柱做空点': '15M Histogram Peak Short Entry',
+      '顺势做空与动态止损止盈': 'Trend-Following Short & Dynamic SL/TP',
+      '1D 均线金叉趋势过滤': '1D EMA Golden-Cross Trend Filter',
+      '1H K线收阳确认 (Close >= Open)': '1H Bullish Bar Confirmation (Close >= Open)',
+      '15M 现价突破 1H 高点变量': '15M Price Breaks 1H High Variable',
+      '突破确认买入执行': 'Breakout-Confirmed Buy Execution',
+      '策略触发条件步骤': 'Strategy Trigger Condition Step',
+      '价格 / 变量数学条件 (如 1H Close >= Open)': 'Price / Variable Math Condition (e.g. 1H Close >= Open)',
+      '交易执行与风控配置': 'Trade Execution & Risk Configuration',
+      '4H 高点触柱确立且期间未破新低后，切入 15M 寻找低点触柱买点': 'After the 4H histogram peak is confirmed without a new low, switch to 15M to look for a histogram trough buy point',
+      '按顺序严格承接': 'Strictly sequential hand-off',
+      '前置条件达成后按顺序监测下一步': 'After the prior condition is met, monitor the next step in sequence'
+    };
+
+    const LANG_STORAGE_KEY = 'quant-strategy-flow-builder-lang';
+    let currentLang = (() => {
+      try {
+        const saved = localStorage.getItem(LANG_STORAGE_KEY);
+        if (saved === 'en' || saved === 'zh') return saved;
+      } catch (e) { /* storage unavailable */ }
+      const nav = (typeof navigator !== 'undefined' && navigator.language) || '';
+      return nav.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+    })();
+
+    function t(key, ...args) {
+      let text = (I18N[currentLang] && I18N[currentLang][key]) || I18N.zh[key] || key;
+      args.forEach((arg, i) => {
+        text = text.split('{' + i + '}').join(String(arg));
+      });
+      return text;
+    }
+
+    // Display text for a stored data value; the stored value never changes.
+    function displayValue(value) {
+      if (currentLang !== 'en' || value === null || value === undefined) return value;
+      if (Object.prototype.hasOwnProperty.call(VALUE_LABELS_EN, value)) return VALUE_LABELS_EN[value];
+      const stepMatch = /^条件步骤 (\d+)$/.exec(String(value));
+      if (stepMatch) return 'Condition Step ' + stepMatch[1];
+      return value;
+    }
+
+    // Display label for option-like objects carrying label / labelEn.
+    function labelOf(obj) {
+      if (!obj) return '';
+      return currentLang === 'en' && obj.labelEn ? obj.labelEn : obj.label;
+    }
+
+    function applyStaticI18n() {
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        el.textContent = t(el.getAttribute('data-i18n'));
+      });
+      document.querySelectorAll('[data-i18n-html]').forEach(el => {
+        el.innerHTML = t(el.getAttribute('data-i18n-html'));
+      });
+      document.querySelectorAll('[data-i18n-title]').forEach(el => {
+        el.title = t(el.getAttribute('data-i18n-title'));
+      });
+      document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        el.placeholder = t(el.getAttribute('data-i18n-placeholder'));
+      });
+    }
+
+    function setLanguage(lang) {
+      if (lang !== 'en' && lang !== 'zh') return;
+      currentLang = lang;
+      try { localStorage.setItem(LANG_STORAGE_KEY, lang); } catch (e) { /* storage unavailable */ }
+      applyLanguage();
+    }
+
+    function applyLanguage() {
+      document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+      document.title = t('docTitle');
+      applyStaticI18n();
+
+      const activeBtn = 'px-2.5 py-1 rounded-md text-sm font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs transition cursor-pointer';
+      const inactiveBtn = 'px-2.5 py-1 rounded-md text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer';
+      const enBtn = document.getElementById('langEnBtn');
+      const zhBtn = document.getElementById('langZhBtn');
+      if (enBtn) { enBtn.className = currentLang === 'en' ? activeBtn : inactiveBtn; enBtn.setAttribute('aria-pressed', String(currentLang === 'en')); }
+      if (zhBtn) { zhBtn.className = currentLang === 'zh' ? activeBtn : inactiveBtn; zhBtn.setAttribute('aria-pressed', String(currentLang === 'zh')); }
+
+      const varPoolBtn = document.getElementById('varPoolToggleBtn');
+      if (varPoolBtn) varPoolBtn.textContent = isVarPoolExpanded ? t('varPoolCollapse') : t('varPoolExpand');
+      const playText = document.getElementById('playPauseText');
+      if (playText) playText.textContent = playbackTimer ? t('pausePlayback') : t('playback');
+      const fsText = document.getElementById('fullscreenBtnText');
+      const chartCard = document.getElementById('chartCardContainer');
+      if (fsText) fsText.textContent = chartCard && chartCard.classList.contains('chart-fullscreen') ? t('exitFullscreen') : t('fullscreen');
+      const simBadge = document.getElementById('simStatusBadge');
+      if (simBadge) simBadge.textContent = t('simDone');
+      [['macdOverlay', 'overlayMacd'], ['emaOverlay', 'overlayEma'], ['bollOverlay', 'overlayBoll']].forEach(([key, labelKey]) => {
+        const btn = document.getElementById('indToggle_' + key);
+        if (btn) btn.textContent = (chartOverlays[key] ? '✓ ' : '✗ ') + t(labelKey);
+      });
+
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    // ==========================================
+    // 1. 核心配置常量与全局状态定义
+    // ==========================================
+    const TIMEFRAMES = ['1M', '5M', '15M', '30M', '1H', '4H', '1D', '1W'];
+    const INDICATORS = ['MACD', 'EMA均线', '布林带 (BOLL)', 'RSI', 'KDJ', '成交量 (VOL)', '价格结构'];
+    const SIGNALS = [
+      '高点触柱',
+      '低点触柱',
+      '零轴上方金叉',
+      '零轴下方死叉',
+      '向上突破关键位',
+      '向下跌破关键位',
+      '回踩不破确认',
+      '底背离确立',
+      '顶背离确立'
+    ];
+    const NEGATIVE_CONSTRAINTS = [
+      '无（仅需满足当前触发条件）',
+      '且期间无新的低点触柱',
+      '且期间无新的高点触柱',
+      '且价格保持在EMA20上方',
+      '且价格保持在EMA20下方',
+      '且MACD未跌破零轴',
+      '自定义否定/排他约束...'
+    ];
+    const LEFT_OPERANDS = [
+      { value: 'LIVE_PRICE', label: '实时现价 (Live Price / Tick)', labelEn: 'Live Price (Tick)' },
+      { value: 'Close', label: '实时Bar · 收盘价 (LiveClose)', labelEn: 'Live Bar · Close (LiveClose)' },
+      { value: 'Open', label: '实时Bar · 开盘价 (LiveOpen)', labelEn: 'Live Bar · Open (LiveOpen)' },
+      { value: 'High', label: '实时Bar · 最高价 (LiveHigh)', labelEn: 'Live Bar · High (LiveHigh)' },
+      { value: 'Low', label: '实时Bar · 最低价 (LiveLow)', labelEn: 'Live Bar · Low (LiveLow)' },
+      { value: 'MID_PRICE', label: '实时Bar · 中位价 (LiveMid)', labelEn: 'Live Bar · Mid (LiveMid)' },
+      { value: 'PrevClose', label: '上根Bar · 收盘价 (PrevClose)', labelEn: 'Prev Bar · Close (PrevClose)' },
+      { value: 'PrevOpen', label: '上根Bar · 开盘价 (PrevOpen)', labelEn: 'Prev Bar · Open (PrevOpen)' },
+      { value: 'PrevHigh', label: '上根Bar · 最高价 (PrevHigh)', labelEn: 'Prev Bar · High (PrevHigh)' },
+      { value: 'PrevLow', label: '上根Bar · 最低价 (PrevLow)', labelEn: 'Prev Bar · Low (PrevLow)' },
+      { value: 'PrevMid', label: '上根Bar · 中位价 (PrevMid)', labelEn: 'Prev Bar · Mid (PrevMid)' },
+      { value: 'MACD_HIST', label: '实时Bar · MACD柱值 (MACD_HIST)', labelEn: 'Live Bar · MACD Histogram (MACD_HIST)' },
+      { value: 'EMA20', label: '实时Bar · EMA20均线 (EMA20)', labelEn: 'Live Bar · EMA20 (EMA20)' },
+      { value: 'CUSTOM', label: '自定义左侧数学表达式...', labelEn: 'Custom left-hand expression...' }
+    ];
+    const RIGHT_BAR_TOKENS = [
+      { token: 'Open', label: '实时开盘(LiveOpen)', labelEn: 'Live Open (LiveOpen)' },
+      { token: 'Close', label: '实时收盘(LiveClose)', labelEn: 'Live Close (LiveClose)' },
+      { token: 'High', label: '实时最高(LiveHigh)', labelEn: 'Live High (LiveHigh)' },
+      { token: 'Low', label: '实时最低(LiveLow)', labelEn: 'Live Low (LiveLow)' },
+      { token: 'Mid', label: '实时中位(LiveMid)', labelEn: 'Live Mid (LiveMid)' },
+      { token: 'PrevOpen', label: '上根开盘(PrevOpen)', labelEn: 'Prev Open (PrevOpen)' },
+      { token: 'PrevClose', label: '上根收盘(PrevClose)', labelEn: 'Prev Close (PrevClose)' },
+      { token: 'PrevHigh', label: '上根最高(PrevHigh)', labelEn: 'Prev High (PrevHigh)' },
+      { token: 'PrevLow', label: '上根最低(PrevLow)', labelEn: 'Prev Low (PrevLow)' },
+      { token: 'PrevMid', label: '上根中位(PrevMid)', labelEn: 'Prev Mid (PrevMid)' },
+      { token: 'EMA20', label: '实时EMA20', labelEn: 'Live EMA20' },
+      { token: 'MACD_HIST', label: '实时MACD(15M)', labelEn: 'Live MACD (15M)' },
+      { token: 'MACD4H', label: '实时MACD(4H)', labelEn: 'Live MACD (4H)' },
+      { token: 'BOLL_UP', label: '布林上轨', labelEn: 'Bollinger Upper' },
+      { token: 'BOLL_LOW', label: '布林下轨', labelEn: 'Bollinger Lower' },
+      { token: 'bar-0.close', label: 'bar-0.close' },
+      { token: 'bar-1.open', label: 'bar-1.open' },
+      { token: 'bar-1.macd', label: 'bar-1.macd' },
+      { token: 'bar-2.high', label: 'bar-2.high' }
+    ];
+    const MATH_OPERATORS = ['>=', '<=', '>', '<', '==', '!='];
+    const BAR_INDICES = [
+      { value: 'bar-0', label: 'bar-0 (当前Live)', labelEn: 'bar-0 (live)' },
+      { value: 'bar-1', label: 'bar-1 (上根)', labelEn: 'bar-1 (prev)' },
+      { value: 'bar-2', label: 'bar-2 (前2根)', labelEn: 'bar-2 (2 back)' },
+      { value: 'bar-3', label: 'bar-3 (前3根)', labelEn: 'bar-3 (3 back)' },
+      { value: 'bar-4', label: 'bar-4 (前4根)', labelEn: 'bar-4 (4 back)' },
+      { value: 'bar-5', label: 'bar-5 (前5根)', labelEn: 'bar-5 (5 back)' }
+    ];
+    const VAR_TYPES = [
+      { value: 'PRICE', label: '价格 / K线', labelEn: 'Price / Bar' },
+      { value: 'MACD', label: 'MACD 指标', labelEn: 'MACD Indicator' },
+      { value: 'EMA20', label: 'EMA20 均线', labelEn: 'EMA20' },
+      { value: 'BOLL', label: '布林带 (BOLL)', labelEn: 'Bollinger Bands (BOLL)' },
+      { value: 'VAR', label: '已捕获变量', labelEn: 'Captured Variable' }
+    ];
+    const VAR_SPOTS_BY_TYPE = {
+      PRICE: [
+        { value: 'close', label: 'Close (收盘)', labelEn: 'Close' },
+        { value: 'open', label: 'Open (开盘)', labelEn: 'Open' },
+        { value: 'high', label: 'High (最高)', labelEn: 'High' },
+        { value: 'low', label: 'Low (最低)', labelEn: 'Low' },
+        { value: 'mid', label: 'Mid (中位)', labelEn: 'Mid' },
+        { value: 'live_price', label: 'LivePrice (现价)', labelEn: 'LivePrice' }
+      ],
+      MACD: [
+        { value: 'macd_hist', label: 'Hist (柱值)', labelEn: 'Hist' },
+        { value: 'macd4h', label: '4H Hist (4H柱值)', labelEn: '4H Hist' }
+      ],
+      EMA20: [
+        { value: 'ema20', label: 'Value (均线值)', labelEn: 'Value' }
+      ],
+      BOLL: [
+        { value: 'boll_up', label: 'Upper (上轨)', labelEn: 'Upper' },
+        { value: 'boll_low', label: 'Lower (下轨)', labelEn: 'Lower' }
+      ],
+      VAR: [
+        { value: 'value', label: '变量值', labelEn: 'Variable value' }
+      ]
+    };
+
+    function formatSideExpr(tf, barIdx, varType, spot) {
+      if (varType === 'VAR') return spot ? `{${spot}}` : '';
+      return `${tf}.${barIdx}.${spot}`;
+    }
+
+    function getSideSpots(varType, availableVars = []) {
+      if (varType === 'VAR') {
+        if (availableVars.length > 0) {
+          return availableVars.map(v => ({ value: v, label: `{${v}}` }));
+        }
+        return [{ value: '', label: '(暂无前置变量)', labelEn: '(no prior variables)' }];
+      }
+      return VAR_SPOTS_BY_TYPE[varType] || VAR_SPOTS_BY_TYPE.PRICE;
+    }
+
+    function renderSideSelectorHTML(node, index, side, availableVars = []) {
+      const prefix = side === 'left' ? 'left' : 'right';
+      const tf = node[`${prefix}Timeframe`] || node.timeframe || '15M';
+      const barIdx = node[`${prefix}BarIndex`] || 'bar-0';
+      const varType = node[`${prefix}VarType`] || 'PRICE';
+      const spots = getSideSpots(varType, availableVars);
+      const currentSpot = node[`${prefix}Spot`] || (spots[0] ? spots[0].value : 'close');
+      const title = side === 'left' ? t('leftValue') : t('rightValue');
+
+      return `
+        <div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2">
+          <div class="text-sm font-bold ${side === 'left' ? 'text-cyan-700 dark:text-cyan-300' : 'text-indigo-700 dark:text-indigo-300'}">${title}</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <select title="Timeframe" onchange="updateSideField(${index}, '${side}', 'Timeframe', this.value)"
+              class="w-full text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono font-semibold">
+              ${TIMEFRAMES.map(t => `<option value="${t}" ${tf === t ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+            <select title="Bar Index" onchange="updateSideField(${index}, '${side}', 'BarIndex', this.value)"
+              ${varType === 'VAR' ? 'disabled' : ''}
+              class="w-full text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono disabled:opacity-40">
+              ${BAR_INDICES.map(b => `<option value="${b.value}" ${barIdx === b.value ? 'selected' : ''}>${labelOf(b)}</option>`).join('')}
+            </select>
+            <select title="Variable Type" onchange="updateSideField(${index}, '${side}', 'VarType', this.value)"
+              class="w-full text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-semibold">
+              ${VAR_TYPES.map(vt => `<option value="${vt.value}" ${varType === vt.value ? 'selected' : ''}>${labelOf(vt)}</option>`).join('')}
+            </select>
+            <select title="Variable Spot" onchange="updateSideField(${index}, '${side}', 'Spot', this.value)"
+              class="w-full text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1.5 font-mono">
+              ${spots.map(s => `<option value="${s.value}" ${currentSpot === s.value ? 'selected' : ''}>${labelOf(s)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="text-xs font-mono text-slate-500 dark:text-slate-400">
+            ${t('expressionLabel')} <span class="text-slate-800 dark:text-slate-200 font-semibold">${escapeHtml(formatSideExpr(tf, barIdx, varType, currentSpot) || '--')}</span>
+          </div>
+        </div>
+      `;
+    }
+    const LOGIC_TYPES = [
+      { value: 'THEN', label: 'THEN（严格按顺序随后发生）', labelEn: 'THEN (strictly follows in sequence)' },
+      { value: 'AND', label: 'AND（与前置状态同时保持有效）', labelEn: 'AND (holds simultaneously with prior state)' },
+      { value: 'INVALIDATE_IF', label: 'INVALIDATE（若触发则重置状态机）', labelEn: 'INVALIDATE (resets the state machine if triggered)' }
+    ];
+    const ACTIONS = [
+      { value: 'BUY_LONG', label: '买入做多 (BUY / LONG)', labelEn: 'Buy Long (BUY / LONG)' },
+      { value: 'SELL_SHORT', label: '卖出做空 (SELL / SHORT)', labelEn: 'Sell Short (SELL / SHORT)' },
+      { value: 'CLOSE_LONG', label: '平多离场 (CLOSE LONG)', labelEn: 'Close Long (CLOSE LONG)' },
+      { value: 'CLOSE_SHORT', label: '平空离场 (CLOSE SHORT)', labelEn: 'Close Short (CLOSE SHORT)' }
+    ];
+    const SL_MODES = ['引用自定义变量公式', '固定百分比止损', 'ATR 动态倍数止损', '触发 K 线极值止损'];
+    const TP_MODES = ['引用自定义变量公式', '固定盈亏比 (R:R)', '固定百分比止盈', '前高/前低目标位'];
+    const CAPTURE_METRICS = [
+      { value: 'NONE', label: '不存储变量', labelEn: 'Do not store variable', short: 'none' },
+      { value: 'HIGH_PRICE', label: '1. 最高价 (High)', labelEn: '1. High', short: 'high' },
+      { value: 'OPEN_PRICE', label: '2. 开盘价 (Open)', labelEn: '2. Open', short: 'open' },
+      { value: 'MID_PRICE', label: '3. 实体中位 (Mid)', labelEn: '3. Mid', short: 'mid' },
+      { value: 'CLOSE_PRICE', label: '4. 收盘价 (Close)', labelEn: '4. Close', short: 'close' },
+      { value: 'LOW_PRICE', label: '5. 最低价 (Low)', labelEn: '5. Low', short: 'low' },
+      { value: 'INDICATOR_VAL', label: '6. 指标数值 (Indicator)', labelEn: '6. Indicator Value', short: 'ind' }
+    ];
+
+    let strategyNodes = [];
+    let currentMainTab = 'builder';
+    let currentOutputTab = 'text';
+    let isVarPoolExpanded = true;
+    let draggedNodeIndex = null;
+    let draggedPaletteType = null;
+
+    let rawBaseData15M = [];
+    let marketBars = [];
+    let chartTimeframe = '15M';
+    let playbackIndex = 119;
+    let playbackTimer = null;
+    let scenarioCounter = 0;
+    let viewStartIdx = 0;
+    let viewEndIdx = 119;
+    let isChartPanning = false;
+    let panStartX = 0;
+    let panStartViewStart = 0;
+    let panStartViewEnd = 119;
+
+    const chartOverlays = {
+      macdOverlay: true,
+      emaOverlay: true,
+      bollOverlay: true
+    };
+
+    let simulationResult = {
+      events: [],
+      execution: null,
+      capturedVars: {}
+    };
+
+    // ==========================================
+    // 2. ID 生成、跨版本兼容归一化与变量自动命名
+    // ==========================================
+    function generateId() {
+      return 'node_' + Math.random().toString(36).slice(2, 9) + '_' + Date.now().toString(36);
+    }
+
+    function isConditionNode(node) {
+      return Boolean(node && (
+        node.type === 'condition' ||
+        node.type === 'condition_macro' ||
+        node.type === 'condition_entry' ||
+        node.type === 'condition_var_op'
+      ));
+    }
+
+    function buildBaseAutoVarName(node) {
+      const tf = (node.timeframe || '15m').toLowerCase();
+      const metricObj = CAPTURE_METRICS.find(m => m.value === node.captureMetric);
+      const metricSlug = metricObj && metricObj.short !== 'none' ? metricObj.short : 'val';
+
+      if (node.stepMode === 'var_op') {
+        const leftSlug = (node.leftOperand || 'price').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return `${tf}_${leftSlug}_${metricSlug}`;
+      }
+
+      const indMap = {
+        'MACD': 'macd',
+        'EMA均线': 'ema',
+        '布林带 (BOLL)': 'boll',
+        'RSI': 'rsi',
+        'KDJ': 'kdj',
+        '成交量 (VOL)': 'vol',
+        '价格结构': 'price'
+      };
+      const sigMap = {
+        '高点触柱': 'peak',
+        '低点触柱': 'trough',
+        '零轴上方金叉': 'gcross_up',
+        '零轴下方死叉': 'dcross_dn',
+        '向上突破关键位': 'brk_up',
+        '向下跌破关键位': 'brk_dn',
+        '回踩不破确认': 'retest',
+        '底背离确立': 'bull_div',
+        '顶背离确立': 'bear_div'
+      };
+      const indSlug = indMap[node.indicator] || 'ind';
+      const sigSlug = sigMap[node.signal] || 'sig';
+      return `${tf}_${indSlug}_${sigSlug}_${metricSlug}`;
+    }
+
+    function normalizeNodeSchema(rawNode, idx = 0) {
+      if (!rawNode || typeof rawNode !== 'object') {
+        return createNodeObject('condition');
+      }
+      if (rawNode.type === 'logic') {
+        return {
+          id: rawNode.id || generateId(),
+          type: 'logic',
+          logicType: rawNode.logicType || 'THEN',
+          customCondition: rawNode.customCondition || '按顺序严格承接'
+        };
+      }
+      if (rawNode.type === 'execution') {
+        return {
+          id: rawNode.id || generateId(),
+          type: 'execution',
+          roleTitle: rawNode.roleTitle || '交易执行与风控配置',
+          action: rawNode.action || 'BUY_LONG',
+          positionSize: rawNode.positionSize || '单笔风险 1% / 20% 仓位',
+          slMode: rawNode.slMode || '引用自定义变量公式',
+          slValue: rawNode.slValue || '',
+          tpMode: rawNode.tpMode || '引用自定义变量公式',
+          tpValue: rawNode.tpValue || ''
+        };
+      }
+
+      const inferredStepMode = rawNode.stepMode || (rawNode.type === 'condition_var_op' ? 'var_op' : 'indicator');
+      const hasCapture = rawNode.enableCapture !== undefined
+        ? Boolean(rawNode.enableCapture && rawNode.captureMetric !== 'NONE')
+        : Boolean(rawNode.captureMetric && rawNode.captureMetric !== 'NONE');
+      const hasExtraFilter = rawNode.enableExtraFilter !== undefined
+        ? Boolean(rawNode.enableExtraFilter)
+        : Boolean(inferredStepMode !== 'var_op' && rawNode.refRule && String(rawNode.refRule).trim());
+
+      const normalized = {
+        id: rawNode.id || generateId(),
+        type: 'condition',
+        stepMode: inferredStepMode,
+        roleTitle: rawNode.roleTitle || `条件步骤 ${idx + 1}`,
+        timeframe: rawNode.timeframe || '15M',
+        indicator: rawNode.indicator || 'MACD',
+        signal: rawNode.signal || '低点触柱',
+        constraint: rawNode.constraint || '无（仅需满足当前触发条件）',
+        customConstraint: rawNode.customConstraint || '',
+        includeCurrentBar: rawNode.includeCurrentBar !== undefined ? Boolean(rawNode.includeCurrentBar) : true,
+        enableExtraFilter: hasExtraFilter,
+        leftOperand: rawNode.leftOperand || 'Close',
+        mathOperator: rawNode.mathOperator || '>=',
+        customLeftExpr: rawNode.customLeftExpr || '',
+        refRule: rawNode.refRule || '',
+        leftTimeframe: rawNode.leftTimeframe || rawNode.timeframe || '15M',
+        leftBarIndex: rawNode.leftBarIndex || 'bar-0',
+        leftVarType: rawNode.leftVarType || 'PRICE',
+        leftSpot: rawNode.leftSpot || 'close',
+        rightTimeframe: rawNode.rightTimeframe || rawNode.timeframe || '15M',
+        rightBarIndex: rawNode.rightBarIndex || 'bar-0',
+        rightVarType: rawNode.rightVarType || 'PRICE',
+        rightSpot: rawNode.rightSpot || 'open',
+        enableCapture: hasCapture,
+        captureOrigin: rawNode.captureOrigin || 'TRIGGER_BAR',
+        captureMetric: hasCapture
+          ? (rawNode.captureMetric && rawNode.captureMetric !== 'NONE' ? rawNode.captureMetric : 'CLOSE_PRICE')
+          : 'NONE',
+        captureVarName: rawNode.captureVarName || '',
+        isCustomVarName: Boolean(rawNode.isCustomVarName)
+      };
+
+      if (normalized.enableCapture && !normalized.captureVarName) {
+        normalized.captureVarName = buildBaseAutoVarName(normalized);
+      }
+      return normalized;
+    }
+
+    function syncAutoVariableNames() {
+      const activeNodes = strategyNodes.filter(
+        n => isConditionNode(n) && n.enableCapture && n.captureMetric && n.captureMetric !== 'NONE'
+      );
+
+      activeNodes.forEach(n => {
+        if (!n.isCustomVarName) {
+          n.captureVarName = buildBaseAutoVarName(n);
+        } else if (n.captureVarName) {
+          n.captureVarName = n.captureVarName.replace(/_\d+$/, '');
+        }
+      });
+
+      const counts = {};
+      activeNodes.forEach(n => {
+        const base = n.captureVarName || buildBaseAutoVarName(n);
+        counts[base] = (counts[base] || 0) + 1;
+      });
+
+      const seen = {};
+      activeNodes.forEach(n => {
+        const base = n.captureVarName || buildBaseAutoVarName(n);
+        if (counts[base] > 1) {
+          seen[base] = (seen[base] || 0) + 1;
+          n.captureVarName = `${base}_${seen[base]}`;
+        } else {
+          n.captureVarName = base;
+        }
+      });
+    }
+
+    function switchMainTab(tab) {
+      currentMainTab = tab;
+      document.getElementById('viewBuilderTab')?.classList.toggle('hidden', tab !== 'builder');
+      document.getElementById('viewChartTab')?.classList.toggle('hidden', tab !== 'chart');
+      document.getElementById('viewExportTab')?.classList.toggle('hidden', tab !== 'export');
+
+      const activeClass = 'px-3.5 py-2 rounded-lg text-sm font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-xs transition cursor-pointer';
+      const inactiveClass = 'px-3.5 py-2 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer';
+
+      const bBtn = document.getElementById('mainTabBuilderBtn');
+      const cBtn = document.getElementById('mainTabChartBtn');
+      const eBtn = document.getElementById('mainTabExportBtn');
+      if (bBtn) bBtn.className = tab === 'builder' ? activeClass : inactiveClass;
+      if (cBtn) cBtn.className = tab === 'chart' ? activeClass : inactiveClass;
+      if (eBtn) eBtn.className = tab === 'export' ? activeClass : inactiveClass;
+
+      if (tab === 'chart') {
+        setTimeout(() => drawStrategyChart(), 20);
+      } else if (tab === 'export') {
+        renderOutputs();
+      }
+    }
+
+    function toggleTheme() {
+      document.documentElement.classList.toggle('dark');
+      if (currentMainTab === 'chart') {
+        drawStrategyChart();
+      }
+    }
+
+    function toggleVariablePoolPanel() {
+      isVarPoolExpanded = !isVarPoolExpanded;
+      const body = document.getElementById('variablePoolBody');
+      const btn = document.getElementById('varPoolToggleBtn');
+      if (body) body.classList.toggle('hidden', !isVarPoolExpanded);
+      if (btn) btn.textContent = isVarPoolExpanded ? t('varPoolCollapse') : t('varPoolExpand');
+    }
+
+    // ==========================================
+    // 3. 预设模板与节点增删改查
+    // ==========================================
+    const PRESETS = {
+      macd_resonance: {
+        name: '4H高点触柱确认_15M低点触柱顺势做多策略',
+        nodes: [
+          {
+            id: generateId(),
+            type: 'condition',
+            stepMode: 'indicator',
+            roleTitle: '4H 高点触柱确认',
+            timeframe: '4H',
+            indicator: 'MACD',
+            signal: '高点触柱',
+            constraint: '且期间无新的低点触柱',
+            customConstraint: '',
+            includeCurrentBar: false,
+            enableExtraFilter: false,
+            leftOperand: 'Close',
+            mathOperator: '>=',
+            customLeftExpr: '',
+            refRule: '',
+            enableCapture: true,
+            captureOrigin: 'TRIGGER_BAR',
+            captureMetric: 'HIGH_PRICE',
+            captureVarName: '4h_macd_peak_high',
+            isCustomVarName: false
+          },
+          {
+            id: generateId(),
+            type: 'logic',
+            logicType: 'THEN',
+            customCondition: '4H 高点触柱确立且期间未破新低后，切入 15M 寻找低点触柱买点'
+          },
+          {
+            id: generateId(),
+            type: 'condition',
+            stepMode: 'indicator',
+            roleTitle: '15M 低点触柱触发',
+            timeframe: '15M',
+            indicator: 'MACD',
+            signal: '低点触柱',
+            constraint: '无（仅需满足当前触发条件）',
+            customConstraint: '',
+            includeCurrentBar: true,
+            enableExtraFilter: false,
+            leftOperand: 'Close',
+            mathOperator: '<',
+            customLeftExpr: '',
+            refRule: '',
+            enableCapture: true,
+            captureOrigin: 'TRIGGER_BAR',
+            captureMetric: 'LOW_PRICE',
+            captureVarName: '15m_macd_trough_low',
+            isCustomVarName: false
+          },
+          {
+            id: generateId(),
+            type: 'execution',
+            roleTitle: '顺势买入与动态风控执行',
+            action: 'BUY_LONG',
+            positionSize: '单笔风险 1% / 20% 仓位',
+            slMode: '引用自定义变量公式',
+            slValue: '{15m_macd_trough_low} * 0.992',
+            tpMode: '引用自定义变量公式',
+            tpValue: '{4h_macd_peak_high} * 1.008'
+          }
+        ]
+      },
+      macd_short: {
+        name: '4H低点触柱确认_15M高点触柱顺势做空策略',
+        nodes: [
+          {
+            id: generateId(),
+            type: 'condition',
+            stepMode: 'indicator',
+            roleTitle: '4H 低点触柱确认',
+            timeframe: '4H',
+            indicator: 'MACD',
+            signal: '低点触柱',
+            constraint: '且期间无新的高点触柱',
+            customConstraint: '',
+            includeCurrentBar: false,
+            enableExtraFilter: false,
+            leftOperand: 'Close',
+            mathOperator: '<=',
+            customLeftExpr: '',
+            refRule: '',
+            enableCapture: true,
+            captureOrigin: 'TRIGGER_BAR',
+            captureMetric: 'LOW_PRICE',
+            captureVarName: '4h_macd_trough_low',
+            isCustomVarName: false
+          },
+          {
+            id: generateId(),
+            type: 'condition',
+            stepMode: 'indicator',
+            roleTitle: '15M 高点触柱做空点',
+            timeframe: '15M',
+            indicator: 'MACD',
+            signal: '高点触柱',
+            constraint: '无（仅需满足当前触发条件）',
+            customConstraint: '',
+            includeCurrentBar: true,
+            enableExtraFilter: false,
+            leftOperand: 'Close',
+            mathOperator: '>',
+            customLeftExpr: '',
+            refRule: '',
+            enableCapture: true,
+            captureOrigin: 'TRIGGER_BAR',
+            captureMetric: 'HIGH_PRICE',
+            captureVarName: '15m_macd_peak_high',
+            isCustomVarName: false
+          },
+          {
+            id: generateId(),
+            type: 'execution',
+            roleTitle: '顺势做空与动态止损止盈',
+            action: 'SELL_SHORT',
+            positionSize: '单笔风险 1% / 20% 仓位',
+            slMode: '引用自定义变量公式',
+            slValue: '{15m_macd_peak_high} * 1.008',
+            tpMode: '引用自定义变量公式',
+            tpValue: '{4h_macd_trough_low} * 0.992'
+          }
+        ]
+      },
+      trend_breakout: {
+        name: '1D多头趋势_1H收阳确认(Close>=Open)_15M突破策略',
+        nodes: [
+          {
+            id: generateId(),
+            type: 'condition',
+            stepMode: 'indicator',
+            roleTitle: '1D 均线金叉趋势过滤',
+            timeframe: '1D',
+            indicator: 'EMA均线',
+            signal: '零轴上方金叉',
+            constraint: '且价格保持在EMA20上方',
+            customConstraint: '',
+            includeCurrentBar: false,
+            enableExtraFilter: false,
+            leftOperand: 'Close',
+            mathOperator: '>',
+            customLeftExpr: '',
+            refRule: '',
+            enableCapture: false,
+            captureOrigin: 'TRIGGER_BAR',
+            captureMetric: 'NONE',
+            captureVarName: '',
+            isCustomVarName: false
+          },
+          {
+            id: generateId(),
+            type: 'condition',
+            stepMode: 'var_op',
+            roleTitle: '1H K线收阳确认 (Close >= Open)',
+            timeframe: '1H',
+            indicator: '价格结构',
+            signal: '向上突破关键位',
+            constraint: '无（仅需满足当前触发条件）',
+            customConstraint: '',
+            includeCurrentBar: false,
+            enableExtraFilter: false,
+            leftOperand: 'Close',
+            mathOperator: '>=',
+            customLeftExpr: '',
+            refRule: 'Open',
+            enableCapture: true,
+            captureOrigin: 'TRIGGER_BAR',
+            captureMetric: 'HIGH_PRICE',
+            captureVarName: '1h_close_high',
+            isCustomVarName: false
+          },
+          {
+            id: generateId(),
+            type: 'condition',
+            stepMode: 'var_op',
+            roleTitle: '15M 现价突破 1H 高点变量',
+            timeframe: '15M',
+            indicator: '价格结构',
+            signal: '回踩不破确认',
+            constraint: '无（仅需满足当前触发条件）',
+            customConstraint: '',
+            includeCurrentBar: true,
+            enableExtraFilter: false,
+            leftOperand: 'LIVE_PRICE',
+            mathOperator: '>=',
+            customLeftExpr: '',
+            refRule: '{1h_close_high} * 0.998',
+            enableCapture: true,
+            captureOrigin: 'LIVE_BAR',
+            captureMetric: 'LOW_PRICE',
+            captureVarName: '15m_liveprice_low',
+            isCustomVarName: false
+          },
+          {
+            id: generateId(),
+            type: 'execution',
+            roleTitle: '突破确认买入执行',
+            action: 'BUY_LONG',
+            positionSize: '25% 仓位分批入场',
+            slMode: '引用自定义变量公式',
+            slValue: '{15m_liveprice_low} * 0.99',
+            tpMode: '引用自定义变量公式',
+            tpValue: '{1h_close_high} * 1.025'
+          }
+        ]
+      }
+    };
+
+    function createNodeObject(type) {
+      if (type === 'condition' || type === 'condition_macro' || type === 'condition_entry') {
+        return {
+          id: generateId(),
+          type: 'condition',
+          stepMode: 'indicator',
+          roleTitle: '策略触发条件步骤',
+          timeframe: '15M',
+          indicator: 'MACD',
+          signal: '低点触柱',
+          constraint: '无（仅需满足当前触发条件）',
+          customConstraint: '',
+          includeCurrentBar: true,
+          enableExtraFilter: false,
+          leftOperand: 'Close',
+          mathOperator: '>=',
+          customLeftExpr: '',
+          refRule: '',
+          enableCapture: false,
+          captureOrigin: 'TRIGGER_BAR',
+          captureMetric: 'NONE',
+          captureVarName: '',
+          isCustomVarName: false
+        };
+      }
+      if (type === 'condition_var_op') {
+        return {
+          id: generateId(),
+          type: 'condition',
+          stepMode: 'var_op',
+          roleTitle: '价格 / 变量数学条件 (如 1H Close >= Open)',
+          timeframe: '1H',
+          indicator: '价格结构',
+          signal: '向上突破关键位',
+          constraint: '无（仅需满足当前触发条件）',
+          customConstraint: '',
+          includeCurrentBar: true,
+          enableExtraFilter: false,
+          leftOperand: 'Close',
+          mathOperator: '>=',
+          customLeftExpr: '',
+          refRule: 'Open',
+          enableCapture: false,
+          captureOrigin: 'LIVE_BAR',
+          captureMetric: 'NONE',
+          captureVarName: '',
+          isCustomVarName: false
+        };
+      }
+      if (type === 'logic') {
+        return {
+          id: generateId(),
+          type: 'logic',
+          logicType: 'THEN',
+          customCondition: '前置条件达成后按顺序监测下一步'
+        };
+      }
+      return {
+        id: generateId(),
+        type: 'execution',
+        roleTitle: '交易执行与风控配置',
+        action: 'BUY_LONG',
+        positionSize: '单笔风险 1% / 20% 仓位',
+        slMode: '引用自定义变量公式',
+        slValue: '{15m_macd_trough_low} * 0.992',
+        tpMode: '引用自定义变量公式',
+        tpValue: '{4h_macd_peak_high} * 1.008'
+      };
+    }
+
+    function loadPreset(presetKey) {
+      const preset = PRESETS[presetKey] || PRESETS.macd_resonance;
+      const nameInput = document.getElementById('strategyNameInput');
+      if (nameInput) nameInput.value = preset.name;
+      strategyNodes = JSON.parse(JSON.stringify(preset.nodes)).map((n, idx) => normalizeNodeSchema(n, idx));
+      syncAutoVariableNames();
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function resetToDefault() {
+      const selectEl = document.getElementById('presetSelect');
+      if (selectEl) selectEl.value = 'macd_resonance';
+      loadPreset('macd_resonance');
+      showToast(t('toastReset'), 'info');
+    }
+
+    function addNode(type, insertIndex = null) {
+      const newNode = createNodeObject(type);
+      if (insertIndex !== null && insertIndex >= 0 && insertIndex <= strategyNodes.length) {
+        strategyNodes.splice(insertIndex, 0, newNode);
+      } else {
+        strategyNodes.push(newNode);
+      }
+      syncAutoVariableNames();
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+      showToast(t('toastAdded'), 'success');
+    }
+
+    function removeNode(index) {
+      strategyNodes.splice(index, 1);
+      syncAutoVariableNames();
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function duplicateNode(index) {
+      const original = strategyNodes[index];
+      if (!original) return;
+      const clone = JSON.parse(JSON.stringify(original));
+      clone.id = generateId();
+      clone.isCustomVarName = false;
+      strategyNodes.splice(index + 1, 0, clone);
+      syncAutoVariableNames();
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+      showToast(t('toastDuplicated'), 'success');
+    }
+
+    function moveNode(index, direction) {
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= strategyNodes.length) return;
+      const [moved] = strategyNodes.splice(index, 1);
+      strategyNodes.splice(targetIndex, 0, moved);
+      syncAutoVariableNames();
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    // 拖拽处理
+    function handlePaletteDragStart(event, type) {
+      draggedPaletteType = type;
+      draggedNodeIndex = null;
+      event.dataTransfer.effectAllowed = 'copy';
+    }
+
+    function handleNodeDragStart(event, index) {
+      draggedNodeIndex = index;
+      draggedPaletteType = null;
+      event.dataTransfer.effectAllowed = 'move';
+      const card = document.getElementById(`card_${index}`);
+      if (card) card.classList.add('dragging');
+    }
+
+    function handleNodeDragEnd(index) {
+      const card = document.getElementById(`card_${index}`);
+      if (card) card.classList.remove('dragging');
+      draggedNodeIndex = null;
+      draggedPaletteType = null;
+    }
+
+    function handleCanvasDragOver(event) {
+      event.preventDefault();
+    }
+
+    function handleCanvasDrop(event) {
+      event.preventDefault();
+      const canvas = document.getElementById('flowCanvas');
+      if (!canvas) return;
+
+      const cards = Array.from(canvas.querySelectorAll('[data-node-index]'));
+      let dropTargetIndex = strategyNodes.length;
+      for (let i = 0; i < cards.length; i++) {
+        const rect = cards[i].getBoundingClientRect();
+        if (event.clientY < rect.top + rect.height / 2) {
+          dropTargetIndex = i;
+          break;
+        }
+      }
+
+      if (draggedPaletteType) {
+        addNode(draggedPaletteType, dropTargetIndex);
+        draggedPaletteType = null;
+      } else if (draggedNodeIndex !== null && draggedNodeIndex !== dropTargetIndex) {
+        const [moved] = strategyNodes.splice(draggedNodeIndex, 1);
+        const adjustedIndex = draggedNodeIndex < dropTargetIndex ? dropTargetIndex - 1 : dropTargetIndex;
+        strategyNodes.splice(adjustedIndex, 0, moved);
+        draggedNodeIndex = null;
+        syncAutoVariableNames();
+        evaluateStrategyOnMarket();
+        renderCanvas();
+        renderVariablePool();
+        renderOutputs();
+        if (currentMainTab === 'chart') drawStrategyChart();
+      }
+    }
+
+    function renderCanvas() {
+      const canvas = document.getElementById('flowCanvas');
+      const countBadge = document.getElementById('nodeCountBadge');
+      if (!canvas) return;
+
+      if (countBadge) {
+        countBadge.textContent = t('nodeCount', strategyNodes.length);
+      }
+
+      if (strategyNodes.length === 0) {
+        canvas.innerHTML = `
+          <div class="text-center py-14 px-6 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl text-slate-400">
+            <p class="text-base font-semibold mb-2">${t('emptyCanvasTitle')}</p>
+            <p class="text-sm">${t('emptyCanvasDesc')}</p>
+          </div>
+        `;
+        return;
+      }
+
+      let stepCounter = 0;
+      canvas.innerHTML = strategyNodes.map((node, index) => {
+        if (isConditionNode(node)) {
+          stepCounter++;
+        }
+        const connector = index > 0
+          ? `<div class="flex justify-center py-1"><div class="w-0.5 h-5 bg-slate-300 dark:bg-slate-700"></div></div>`
+          : '';
+        return connector + renderNodeCard(node, index, stepCounter);
+      }).join('');
+    }
+
+    function updateNodeField(index, field, value) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      node[field] = value;
+
+      if (field === 'captureVarName') {
+        const trimmed = value.trim().replace(/[^a-zA-Z0-9_]/g, '');
+        if (!trimmed) {
+          node.isCustomVarName = false;
+          node.captureVarName = buildBaseAutoVarName(node);
+        } else {
+          node.isCustomVarName = true;
+          node.captureVarName = trimmed;
+        }
+      }
+
+      syncAutoVariableNames();
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function updateSideField(index, side, part, value) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      const prefix = side === 'left' ? 'left' : 'right';
+      node[`${prefix}${part}`] = value;
+
+      if (part === 'VarType') {
+        const availVars = strategyNodes
+          .slice(0, index)
+          .filter(n => isConditionNode(n) && n.enableCapture && n.captureMetric && n.captureMetric !== 'NONE' && n.captureVarName)
+          .map(n => n.captureVarName);
+        const spots = getSideSpots(value, availVars);
+        node[`${prefix}Spot`] = spots[0] ? spots[0].value : '';
+      }
+
+      const expr = formatSideExpr(
+        node[`${prefix}Timeframe`] || node.timeframe || '15M',
+        node[`${prefix}BarIndex`] || 'bar-0',
+        node[`${prefix}VarType`] || 'PRICE',
+        node[`${prefix}Spot`] || 'close'
+      );
+      if (side === 'left') {
+        node.leftOperand = 'CUSTOM';
+        node.customLeftExpr = expr;
+      } else {
+        node.refRule = expr;
+      }
+
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function setNodeStepMode(index, mode) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      node.stepMode = mode;
+      if (mode === 'var_op' && (!node.refRule || !node.refRule.trim())) {
+        node.refRule = 'Open';
+      }
+      syncAutoVariableNames();
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function selectCapturePoint(index, metricValue) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      if (metricValue === 'NONE' || (node.enableCapture && node.captureMetric === metricValue)) {
+        node.enableCapture = false;
+        node.captureMetric = 'NONE';
+      } else {
+        node.enableCapture = true;
+        node.captureMetric = metricValue;
+        if (!node.isCustomVarName) {
+          node.captureVarName = buildBaseAutoVarName(node);
+        }
+      }
+      syncAutoVariableNames();
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function toggleNodeCapture(index) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      node.enableCapture = !node.enableCapture;
+      if (node.enableCapture) {
+        if (!node.captureMetric || node.captureMetric === 'NONE') {
+          node.captureMetric = 'CLOSE_PRICE';
+        }
+        if (!node.isCustomVarName) {
+          node.captureVarName = buildBaseAutoVarName(node);
+        }
+      } else {
+        node.captureMetric = 'NONE';
+      }
+      syncAutoVariableNames();
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderVariablePool();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function toggleNodeExtraFilter(index) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      node.enableExtraFilter = !node.enableExtraFilter;
+      if (!node.enableExtraFilter) {
+        node.refRule = '';
+      } else if (!node.refRule) {
+        node.refRule = 'Open';
+      }
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function insertVarIntoNodeRef(index, varName) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      const tag = `{${varName}}`;
+      node.refRule = node.refRule ? `${node.refRule} ${tag}` : tag;
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function setNodeRefExpression(index, token) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      node.refRule = token;
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function applyPriceComparePreset(index, presetType) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      const tf = node.timeframe || '15M';
+      if (presetType === 'PREV_BULL_BAR') {
+        node.leftTimeframe = tf; node.leftBarIndex = 'bar-1'; node.leftVarType = 'PRICE'; node.leftSpot = 'close';
+        node.rightTimeframe = tf; node.rightBarIndex = 'bar-1'; node.rightVarType = 'PRICE'; node.rightSpot = 'open';
+        node.mathOperator = '>=';
+      } else if (presetType === 'PREV_BEAR_BAR') {
+        node.leftTimeframe = tf; node.leftBarIndex = 'bar-1'; node.leftVarType = 'PRICE'; node.leftSpot = 'close';
+        node.rightTimeframe = tf; node.rightBarIndex = 'bar-1'; node.rightVarType = 'PRICE'; node.rightSpot = 'open';
+        node.mathOperator = '<=';
+      } else {
+        node.leftTimeframe = tf; node.leftBarIndex = 'bar-0'; node.leftVarType = 'PRICE'; node.leftSpot = 'close';
+        node.rightTimeframe = tf; node.rightBarIndex = 'bar-0'; node.rightVarType = 'PRICE'; node.rightSpot = 'open';
+        node.mathOperator = presetType === 'BEAR_BAR' ? '<=' : '>=';
+      }
+      node.leftOperand = 'CUSTOM';
+      node.customLeftExpr = formatSideExpr(node.leftTimeframe, node.leftBarIndex, node.leftVarType, node.leftSpot);
+      node.refRule = formatSideExpr(node.rightTimeframe, node.rightBarIndex, node.rightVarType, node.rightSpot);
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function insertVarIntoExecField(index, field, varName) {
+      const node = strategyNodes[index];
+      if (!node) return;
+      const tag = `{${varName}}`;
+      node[field] = node[field] ? `${node[field]} ${tag}` : tag;
+      evaluateStrategyOnMarket();
+      renderCanvas();
+      renderOutputs();
+      if (currentMainTab === 'chart') drawStrategyChart();
+    }
+
+    function copyVarTag(varName) {
+      const tag = `{${varName}}`;
+      const temp = document.createElement('textarea');
+      temp.value = tag;
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+        showToast(t('toastCopiedVar', varName), 'success');
+      } catch (e) {
+        showToast(t('toastCopyFailManual'), 'error');
+      }
+      document.body.removeChild(temp);
+    }
+
+    function renderVariablePool() {
+      const listEl = document.getElementById('variablePoolList');
+      const countBadge = document.getElementById('varPoolCountBadge');
+      if (!listEl) return;
+
+      const capturedNodes = strategyNodes.filter(
+        n => isConditionNode(n) && n.enableCapture && n.captureMetric && n.captureMetric !== 'NONE' && n.captureVarName
+      );
+
+      if (countBadge) countBadge.textContent = String(capturedNodes.length);
+
+      if (capturedNodes.length === 0) {
+        listEl.innerHTML = `<div class="text-sm text-slate-400 italic py-2">${t('varPoolEmpty')}</div>`;
+        return;
+      }
+
+      listEl.innerHTML = capturedNodes.map(n => {
+        const simVal = simulationResult.capturedVars[n.captureVarName];
+        const metricObj = CAPTURE_METRICS.find(m => m.value === n.captureMetric);
+        const originText = n.captureOrigin === 'LIVE_BAR' ? t('originLive') : t('originTrigger');
+        return `
+          <div onclick="copyVarTag('${n.captureVarName}')"
+            class="p-3 rounded-xl bg-cyan-50/70 dark:bg-cyan-950/30 border border-cyan-200 dark:border-cyan-800/70 hover:border-cyan-400 cursor-pointer transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-mono text-sm font-bold text-cyan-800 dark:text-cyan-300">{${n.captureVarName}}</div>
+              <div class="text-sm text-slate-500 dark:text-slate-400">${n.timeframe} · ${originText} · ${metricObj ? labelOf(metricObj) : n.captureMetric}</div>
+            </div>
+            <div class="text-right">
+              <div class="font-mono text-sm font-bold text-slate-800 dark:text-slate-100">${simVal !== undefined ? simVal : '--'}</div>
+              <div class="text-sm text-cyan-600 dark:text-cyan-400">${t('clickCopy')}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // 4. 节点卡片 HTML 模板渲染 (统一精简步骤格式)
+    // ==========================================
+    function renderNodeCard(node, index, stepNum) {
+      const actionButtons = `
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" onclick="moveNode(${index}, -1)" ${index === 0 ? 'disabled' : ''} title="${t('moveUp')}"
+            class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30 transition cursor-pointer">↑</button>
+          <button type="button" onclick="moveNode(${index}, 1)" ${index === strategyNodes.length - 1 ? 'disabled' : ''} title="${t('moveDown')}"
+            class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30 transition cursor-pointer">↓</button>
+          <button type="button" onclick="duplicateNode(${index})" title="${t('duplicateTitle')}"
+            class="px-2 py-1 rounded-lg text-sm font-semibold text-blue-600 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/60 transition cursor-pointer">${t('duplicate')}</button>
+          <button type="button" onclick="removeNode(${index})" title="${t('deleteTitle')}"
+            class="px-2 py-1 rounded-lg text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition cursor-pointer">${t('delete')}</button>
+        </div>
+      `;
+
+      // 1. 统一条件步骤节点（支持指标形态 或 价格/变量数学运算）
+      if (isConditionNode(node)) {
+        const isVarOp = node.stepMode === 'var_op';
+        const hasCapture = Boolean(node.enableCapture && node.captureMetric && node.captureMetric !== 'NONE');
+        const showExtraFilter = Boolean(node.enableExtraFilter || (!isVarOp && node.refRule && node.refRule.trim()));
+        const showCustomConstraintInput = node.constraint === '自定义否定/排他约束...' || Boolean(node.customConstraint && node.customConstraint.trim());
+
+        const badgeColor = isVarOp
+          ? 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300 border-cyan-300 dark:border-cyan-800'
+          : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-300 dark:border-blue-800';
+        const borderAccent = isVarOp
+          ? 'border-cyan-200 dark:border-cyan-900/70'
+          : 'border-blue-200 dark:border-blue-900/70';
+
+        const availablePrevVars = strategyNodes
+          .slice(0, index)
+          .filter(n => isConditionNode(n) && n.enableCapture && n.captureMetric && n.captureMetric !== 'NONE' && n.captureVarName)
+          .map(n => n.captureVarName);
+
+        const quickRightTokens = `
+          <div class="flex flex-wrap items-center gap-1.5 mt-2">
+            <span class="text-sm text-slate-500">${t('quickRightLabel')}</span>
+            ${RIGHT_BAR_TOKENS.map(item => `
+              <button type="button" onclick="setNodeRefExpression(${index}, '${item.token}')"
+                class="px-2 py-0.5 rounded-md text-sm font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-blue-400 transition cursor-pointer">
+                ${labelOf(item)}
+              </button>
+            `).join('')}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+            <span class="text-sm text-slate-500">${t('barPresetLabel')}</span>
+            <button type="button" onclick="applyPriceComparePreset(${index}, 'BULL_BAR')"
+              class="px-2.5 py-0.5 rounded-md text-sm font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition cursor-pointer">
+              ${t('liveBull')}
+            </button>
+            <button type="button" onclick="applyPriceComparePreset(${index}, 'BEAR_BAR')"
+              class="px-2.5 py-0.5 rounded-md text-sm font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition cursor-pointer">
+              ${t('liveBear')}
+            </button>
+            <button type="button" onclick="applyPriceComparePreset(${index}, 'PREV_BULL_BAR')"
+              class="px-2.5 py-0.5 rounded-md text-sm font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 transition cursor-pointer">
+              ${t('prevBull')}
+            </button>
+            <button type="button" onclick="applyPriceComparePreset(${index}, 'PREV_BEAR_BAR')"
+              class="px-2.5 py-0.5 rounded-md text-sm font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition cursor-pointer">
+              ${t('prevBear')}
+            </button>
+          </div>
+        `;
+
+        const prevVarChips = availablePrevVars.length > 0
+          ? `<div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+              <span class="text-sm text-slate-500">${t('refPrevVarsLabel')}</span>
+              ${availablePrevVars.map(v => `
+                <button type="button" onclick="insertVarIntoNodeRef(${index}, '${v}')"
+                  class="px-2 py-0.5 rounded-md text-sm font-mono bg-cyan-50 dark:bg-cyan-950/70 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800 hover:bg-cyan-100 transition cursor-pointer">
+                  +{${v}}
+                </button>
+              `).join('')}
+            </div>`
+          : '';
+
+        return `
+          <div id="card_${index}" data-node-index="${index}" draggable="true"
+            ondragstart="handleNodeDragStart(event, ${index})" ondragend="handleNodeDragEnd(${index})"
+            class="node-card bg-white dark:bg-slate-800/90 rounded-2xl border ${borderAccent} p-4 sm:p-5 shadow-xs space-y-3.5">
+            <!-- 顶栏：步骤编号、标题、模式切换与操作按钮 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-700/80">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="cursor-grab text-slate-400 hover:text-slate-600 font-bold select-none" title="${t('dragSortTitle')}">⋮⋮</span>
+                <span class="px-2.5 py-0.5 rounded-lg text-sm font-mono font-bold border ${badgeColor}">STEP ${stepNum}</span>
+                <input type="text" value="${escapeHtml(node.roleTitle)}" onchange="updateNodeField(${index}, 'roleTitle', this.value)"
+                  class="text-base font-bold text-slate-800 dark:text-white bg-transparent focus:outline-none focus:bg-slate-100 dark:focus:bg-slate-700 px-2 py-0.5 rounded-lg" />
+              </div>
+
+              <div class="flex items-center gap-2 flex-wrap">
+                <div class="inline-flex rounded-xl bg-slate-100 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700">
+                  <button type="button" onclick="setNodeStepMode(${index}, 'indicator')"
+                    class="px-2.5 py-1 rounded-lg text-sm font-semibold transition cursor-pointer ${!isVarOp ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'}">
+                    ${t('modeIndicator')}
+                  </button>
+                  <button type="button" onclick="setNodeStepMode(${index}, 'var_op')"
+                    class="px-2.5 py-1 rounded-lg text-sm font-semibold transition cursor-pointer ${isVarOp ? 'bg-cyan-600 text-white' : 'text-slate-600 dark:text-slate-300'}">
+                    ${t('modeVarOp')}
+                  </button>
+                </div>
+                ${actionButtons}
+              </div>
+            </div>
+
+            ${!isVarOp ? `
+              <!-- 模式 A：指标形态条件 -->
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-sm font-semibold text-slate-500 dark:text-slate-400 mb-1">${t('timeframeField')}</label>
+                  <select onchange="updateNodeField(${index}, 'timeframe', this.value)"
+                    class="w-full text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 font-semibold">
+                    ${TIMEFRAMES.map(tf => `<option value="${tf}" ${node.timeframe === tf ? 'selected' : ''}>${tf}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-sm font-semibold text-slate-500 dark:text-slate-400 mb-1">${t('indicatorField')}</label>
+                  <select onchange="updateNodeField(${index}, 'indicator', this.value)"
+                    class="w-full text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 font-semibold">
+                    ${INDICATORS.map(ind => `<option value="${ind}" ${node.indicator === ind ? 'selected' : ''}>${displayValue(ind)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-sm font-semibold text-slate-500 dark:text-slate-400 mb-1">${t('signalField')}</label>
+                  <select onchange="updateNodeField(${index}, 'signal', this.value)"
+                    class="w-full text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 font-semibold">
+                    ${SIGNALS.map(sig => `<option value="${sig}" ${node.signal === sig ? 'selected' : ''}>${displayValue(sig)}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+            ` : `
+              <!-- 模式 B：[timeframe] [bar-index] [variable-type] [variable spot] 结构化双边条件 -->
+              <div class="p-3.5 rounded-xl bg-cyan-50/50 dark:bg-cyan-950/20 border border-cyan-200 dark:border-cyan-800/70 space-y-3">
+                <div class="grid grid-cols-1 xl:grid-cols-11 gap-2.5 items-center">
+                  <div class="xl:col-span-5">
+                    ${renderSideSelectorHTML(node, index, 'left', availablePrevVars)}
+                  </div>
+                  <div class="xl:col-span-1 flex justify-center">
+                    <select title="${t('operatorTitle')}" onchange="updateNodeField(${index}, 'mathOperator', this.value)"
+                      class="w-full max-w-[90px] text-sm font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-2 py-2 text-center">
+                      ${MATH_OPERATORS.map(op => `<option value="${op}" ${node.mathOperator === op ? 'selected' : ''}>${op}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="xl:col-span-5">
+                    ${renderSideSelectorHTML(node, index, 'right', availablePrevVars)}
+                  </div>
+                </div>
+                ${quickRightTokens}
+                ${prevVarChips}
+              </div>
+            `}
+
+            <!-- 排他约束 & 关键开关栏 -->
+            <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+              <div class="flex-1 min-w-[240px] flex items-center gap-2">
+                <span class="text-sm font-semibold text-slate-500 shrink-0">${t('exclusiveLabel')}</span>
+                <select onchange="updateNodeField(${index}, 'constraint', this.value)"
+                  class="w-full text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5">
+                  ${NEGATIVE_CONSTRAINTS.map(c => `<option value="${c}" ${node.constraint === c ? 'selected' : ''}>${displayValue(c)}</option>`).join('')}
+                </select>
+              </div>
+
+              <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" onclick="updateNodeField(${index}, 'includeCurrentBar', ${!node.includeCurrentBar})"
+                  class="px-3 py-1.5 rounded-xl text-sm font-semibold border transition cursor-pointer ${node.includeCurrentBar ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800' : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'}">
+                  ${node.includeCurrentBar ? t('includeLiveBar') : t('closedBarsOnly')}
+                </button>
+
+                ${!isVarOp ? `
+                  <button type="button" onclick="toggleNodeExtraFilter(${index})"
+                    class="px-3 py-1.5 rounded-xl text-sm font-semibold border transition cursor-pointer ${showExtraFilter ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800' : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'}">
+                    ${showExtraFilter ? t('extraInequalityOn') : t('extraInequalityAdd')}
+                  </button>
+                ` : ''}
+
+                <button type="button" onclick="toggleNodeCapture(${index})"
+                  class="px-3 py-1.5 rounded-xl text-sm font-semibold border transition cursor-pointer ${hasCapture ? 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border-cyan-300 dark:border-cyan-700' : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'}">
+                  ${hasCapture ? t('capturedVarBtn', node.captureVarName) : t('captureVarBtn')}
+                </button>
+              </div>
+            </div>
+
+            ${showCustomConstraintInput ? `
+              <div>
+                <input type="text" value="${escapeHtml(node.customConstraint || '')}" placeholder="${t('customConstraintPlaceholder')}"
+                  onchange="updateNodeField(${index}, 'customConstraint', this.value)"
+                  class="w-full text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2" />
+              </div>
+            ` : ''}
+
+            ${!isVarOp && showExtraFilter ? `
+              <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <div class="sm:col-span-4">
+                    <select onchange="updateNodeField(${index}, 'leftOperand', this.value)"
+                      class="w-full text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5">
+                      ${LEFT_OPERANDS.map(op => `<option value="${op.value}" ${node.leftOperand === op.value ? 'selected' : ''}>${labelOf(op)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <select onchange="updateNodeField(${index}, 'mathOperator', this.value)"
+                      class="w-full text-sm font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1.5 text-center">
+                      ${MATH_OPERATORS.map(op => `<option value="${op}" ${node.mathOperator === op ? 'selected' : ''}>${op}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="sm:col-span-6">
+                    <input type="text" value="${escapeHtml(node.refRule || '')}" placeholder="${t('refRulePlaceholder')}"
+                      onchange="updateNodeField(${index}, 'refRule', this.value)"
+                      class="w-full text-sm font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5" />
+                  </div>
+                </div>
+                ${quickRightTokens}
+                ${prevVarChips}
+              </div>
+            ` : ''}
+
+            <!-- 图形示意与可折叠变量捕获面板 -->
+            <div class="p-3 rounded-xl bg-slate-900 text-slate-100 border border-slate-700/90 space-y-2.5">
+              <div class="w-full overflow-x-auto">
+                ${renderConditionMiniGraph(node, index)}
+              </div>
+
+              ${hasCapture ? `
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center pt-2 border-t border-slate-800">
+                  <div class="sm:col-span-3">
+                    <label class="block text-sm text-slate-400 mb-1">${t('captureBaseLabel')}</label>
+                    <select onchange="updateNodeField(${index}, 'captureOrigin', this.value)"
+                      class="w-full text-sm bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-semibold">
+                      <option value="TRIGGER_BAR" ${node.captureOrigin !== 'LIVE_BAR' ? 'selected' : ''}>${t('triggerBar')}</option>
+                      <option value="LIVE_BAR" ${node.captureOrigin === 'LIVE_BAR' ? 'selected' : ''}>${t('liveBar')}</option>
+                    </select>
+                  </div>
+                  <div class="sm:col-span-4">
+                    <label class="block text-sm text-slate-400 mb-1">${t('capturePointLabel')}</label>
+                    <select onchange="selectCapturePoint(${index}, this.value)"
+                      class="w-full text-sm bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white font-semibold">
+                      ${CAPTURE_METRICS.map(m => `<option value="${m.value}" ${node.captureMetric === m.value ? 'selected' : ''}>${labelOf(m)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="sm:col-span-5">
+                    <label class="block text-sm text-slate-400 mb-1">
+                      ${t('varNameLabel')} ${node.isCustomVarName ? `<span class="text-amber-400">${t('manualLock')}</span>` : `<span class="text-cyan-400">${t('autoName')}</span>`}
+                    </label>
+                    <div class="flex items-center gap-1.5">
+                      <input type="text" value="${escapeHtml(node.captureVarName || '')}"
+                        onchange="updateNodeField(${index}, 'captureVarName', this.value)"
+                        placeholder="${t('varNamePlaceholder')}"
+                        class="w-full text-sm font-mono bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-cyan-300 font-bold" />
+                      <button type="button" onclick="copyVarTag('${node.captureVarName}')"
+                        class="px-2.5 py-1.5 rounded-xl text-sm font-semibold bg-cyan-600 hover:bg-cyan-500 text-white shrink-0 cursor-pointer">
+                        ${t('copy')}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ` : `
+                <div class="flex items-center justify-between text-sm text-slate-400 px-1">
+                  <span>${t('captureHint')}</span>
+                  <button type="button" onclick="toggleNodeCapture(${index})" class="text-cyan-400 hover:underline font-semibold cursor-pointer">${t('enableCapture')}</button>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      }
+
+      // 2. 逻辑连接节点
+      if (node.type === 'logic') {
+        return `
+          <div id="card_${index}" data-node-index="${index}" draggable="true"
+            ondragstart="handleNodeDragStart(event, ${index})" ondragend="handleNodeDragEnd(${index})"
+            class="node-card bg-amber-50/70 dark:bg-amber-950/25 rounded-2xl border border-amber-200 dark:border-amber-800/70 p-4 shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2">
+                <span class="cursor-grab text-slate-400 hover:text-slate-600 font-bold select-none">⋮⋮</span>
+                <span class="px-2.5 py-0.5 rounded-lg text-sm font-mono font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/70 dark:text-amber-300 border border-amber-300 dark:border-amber-700">LOGIC</span>
+                <span class="text-base font-bold text-amber-900 dark:text-amber-200">${t('logicCardTitle')}</span>
+              </div>
+              ${actionButtons}
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <select onchange="updateNodeField(${index}, 'logicType', this.value)"
+                class="w-full text-sm bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-700 rounded-xl px-3 py-2 font-semibold">
+                ${LOGIC_TYPES.map(lt => `<option value="${lt.value}" ${node.logicType === lt.value ? 'selected' : ''}>${labelOf(lt)}</option>`).join('')}
+              </select>
+              <input type="text" value="${escapeHtml(node.customCondition || '')}"
+                onchange="updateNodeField(${index}, 'customCondition', this.value)"
+                placeholder="${t('logicPlaceholder')}"
+                class="w-full text-sm bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-700 rounded-xl px-3 py-2" />
+            </div>
+          </div>
+        `;
+      }
+
+      // 3. 交易执行与止损止盈终端节点
+      const allVars = strategyNodes
+        .filter(n => isConditionNode(n) && n.enableCapture && n.captureMetric && n.captureMetric !== 'NONE' && n.captureVarName)
+        .map(n => n.captureVarName);
+
+      const execVarButtons = (field) => allVars.length > 0
+        ? `<div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+            <span class="text-sm text-slate-400">${t('insertVarLabel')}</span>
+            ${allVars.map(v => `
+              <button type="button" onclick="insertVarIntoExecField(${index}, '${field}', '${v}')"
+                class="px-2 py-0.5 rounded-md text-sm font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition cursor-pointer">
+                +{${v}}
+              </button>
+            `).join('')}
+          </div>`
+        : '';
+
+      return `
+        <div id="card_${index}" data-node-index="${index}" draggable="true"
+          ondragstart="handleNodeDragStart(event, ${index})" ondragend="handleNodeDragEnd(${index})"
+          class="node-card bg-emerald-50/60 dark:bg-emerald-950/20 rounded-2xl border border-emerald-200 dark:border-emerald-800/80 p-4 sm:p-5 shadow-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-emerald-200/70 dark:border-emerald-800/60">
+            <div class="flex items-center gap-2.5">
+              <span class="cursor-grab text-slate-400 hover:text-slate-600 font-bold select-none">⋮⋮</span>
+              <span class="px-2.5 py-0.5 rounded-lg text-sm font-mono font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/80 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">EXECUTION</span>
+              <input type="text" value="${escapeHtml(node.roleTitle)}" onchange="updateNodeField(${index}, 'roleTitle', this.value)"
+                class="text-base font-bold text-emerald-950 dark:text-emerald-100 bg-transparent focus:outline-none focus:bg-white/70 dark:focus:bg-slate-800 px-2 py-0.5 rounded-lg" />
+            </div>
+            ${actionButtons}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+            <div>
+              <label class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">${t('execActionLabel')}</label>
+              <select onchange="updateNodeField(${index}, 'action', this.value)"
+                class="w-full text-sm bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 rounded-xl px-3 py-2 font-bold text-emerald-700 dark:text-emerald-300">
+                ${ACTIONS.map(act => `<option value="${act.value}" ${node.action === act.value ? 'selected' : ''}>${labelOf(act)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-1">${t('positionLabel')}</label>
+              <input type="text" value="${escapeHtml(node.positionSize || '')}" onchange="updateNodeField(${index}, 'positionSize', this.value)"
+                class="w-full text-sm bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 rounded-xl px-3 py-2" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-rose-200/80 dark:border-rose-900/60">
+              <label class="block text-sm font-bold text-rose-600 dark:text-rose-400 mb-1.5">${t('slLabel')}</label>
+              <select onchange="updateNodeField(${index}, 'slMode', this.value)"
+                class="w-full text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 mb-2">
+                ${SL_MODES.map(m => `<option value="${m}" ${node.slMode === m ? 'selected' : ''}>${displayValue(m)}</option>`).join('')}
+              </select>
+              <input type="text" value="${escapeHtml(node.slValue || '')}" onchange="updateNodeField(${index}, 'slValue', this.value)"
+                placeholder="${t('slPlaceholder')}"
+                class="w-full text-sm font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2" />
+              ${execVarButtons('slValue')}
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900/60">
+              <label class="block text-sm font-bold text-emerald-600 dark:text-emerald-400 mb-1.5">${t('tpLabel')}</label>
+              <select onchange="updateNodeField(${index}, 'tpMode', this.value)"
+                class="w-full text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 mb-2">
+                ${TP_MODES.map(m => `<option value="${m}" ${node.tpMode === m ? 'selected' : ''}>${displayValue(m)}</option>`).join('')}
+              </select>
+              <input type="text" value="${escapeHtml(node.tpValue || '')}" onchange="updateNodeField(${index}, 'tpValue', this.value)"
+                placeholder="${t('tpPlaceholder')}"
+                class="w-full text-sm font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2" />
+              ${execVarButtons('tpValue')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==========================================
+    // 5. 条件形态与 6 点位 K 线/指标 SVG 预览
+    // ==========================================
+    function renderConditionMiniGraph(node, index) {
+      const isBearishSignal = node.stepMode === 'var_op'
+        ? (node.mathOperator === '<' || node.mathOperator === '<=')
+        : ((node.signal || '').includes('高点') || (node.signal || '').includes('死叉') || (node.signal || '').includes('顶背离') || (node.signal || '').includes('跌破'));
+
+      const candles = isBearishSignal
+        ? [
+            { o: 68, h: 74, l: 64, c: 72, ind: 62 },
+            { o: 72, h: 79, l: 70, c: 77, ind: 69 },
+            { o: 77, h: 86, l: 75, c: 84, ind: 78 },
+            { o: 86, h: 92, l: 78, c: 80, ind: 85, trigger: true },
+            { o: 80, h: 83, l: 72, c: 74, ind: 74 }
+          ]
+        : [
+            { o: 82, h: 85, l: 75, c: 77, ind: 78 },
+            { o: 77, h: 79, l: 69, c: 71, ind: 70 },
+            { o: 71, h: 73, l: 62, c: 64, ind: 61 },
+            { o: 62, h: 72, l: 56, c: 70, ind: 54, trigger: true },
+            { o: 70, h: 77, l: 66, c: 75, ind: 64 }
+          ];
+
+      const mapY = (val) => 122 - ((val - 50) / 48) * 100;
+      const barSvg = candles.map((c, idx) => {
+        const x = 32 + idx * 44;
+        const isUp = c.c >= c.o;
+        const color = isUp ? '#10b981' : '#f43f5e';
+        const top = mapY(Math.max(c.o, c.c));
+        const bottom = mapY(Math.min(c.o, c.c));
+        const bodyH = Math.max(4, bottom - top);
+        return `
+          ${c.trigger ? `<rect x="${x - 14}" y="12" width="28" height="114" rx="6" fill="rgba(56, 189, 248, 0.14)" stroke="#38bdf8" stroke-dasharray="3,2" />` : ''}
+          <line x1="${x}" y1="${mapY(c.h)}" x2="${x}" y2="${mapY(c.l)}" stroke="${color}" stroke-width="2" />
+          <rect x="${x - 7}" y="${top}" width="14" height="${bodyH}" rx="2" fill="${color}" />
+        `;
+      }).join('');
+
+      const linePoints = candles.map((c, idx) => `${32 + idx * 44},${mapY(c.ind)}`).join(' ');
+      const sigLinePoints = candles.map((c, idx) => `${32 + idx * 44},${mapY(c.ind * 0.96 + 2)}`).join(' ');
+
+      const zX = 355;
+      const zHighY = 22;
+      const zOpenY = 58;
+      const zMidY = 72;
+      const zCloseY = 86;
+      const zLowY = 118;
+      const zIndY = 44;
+
+      const points = [
+        { key: 'HIGH_PRICE', label: t('pointHigh'), x: zX, y: zHighY },
+        { key: 'OPEN_PRICE', label: t('pointOpen'), x: zX - 18, y: zOpenY },
+        { key: 'MID_PRICE', label: t('pointMid'), x: zX, y: zMidY },
+        { key: 'CLOSE_PRICE', label: t('pointClose'), x: zX + 18, y: zCloseY },
+        { key: 'LOW_PRICE', label: t('pointLow'), x: zX, y: zLowY },
+        { key: 'INDICATOR_VAL', label: t('pointIndicator', displayValue(node.indicator || (currentLang === 'en' ? 'Indicator' : '指标'))), x: zX + 34, y: zIndY }
+      ];
+
+      const originLabel = node.captureOrigin === 'LIVE_BAR' ? t('miniOriginLive') : t('miniOriginTrigger');
+
+      return `
+        <svg viewBox="0 0 560 142" class="w-full min-w-[480px] h-[142px] bg-slate-950 rounded-xl border border-slate-800">
+          <text x="14" y="18" fill="#94a3b8" font-size="12" font-family="sans-serif">
+            ${node.timeframe} · ${node.stepMode === 'var_op' ? `${node.leftOperand} ${node.mathOperator} ${node.refRule || 'Open'}` : `${displayValue(node.indicator)} (${displayValue(node.signal)})`}
+          </text>
+          ${barSvg}
+          <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${linePoints}" />
+          <polyline fill="none" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="3,3" points="${sigLinePoints}" />
+
+          <line x1="255" y1="12" x2="255" y2="130" stroke="#334155" stroke-dasharray="4,4" />
+
+          <text x="270" y="18" fill="#38bdf8" font-size="12" font-weight="bold" font-family="sans-serif">
+            ${t('miniClickCapture', originLabel)}
+          </text>
+          <path d="M 275 56 Q 335 32, 389 ${zIndY} T 535 36" fill="none" stroke="#38bdf8" stroke-width="2" />
+          <line x1="${zX}" y1="${zHighY}" x2="${zX}" y2="${zLowY}" stroke="#10b981" stroke-width="2.5" />
+          <rect x="${zX - 18}" y="${zOpenY}" width="36" height="${zCloseY - zOpenY}" rx="3" fill="rgba(16, 185, 129, 0.35)" stroke="#10b981" stroke-width="2" />
+
+          ${points.map(pt => {
+            const active = node.enableCapture && node.captureMetric === pt.key;
+            return `
+              <g onclick="selectCapturePoint(${index}, '${pt.key}')" class="cursor-pointer">
+                <circle cx="${pt.x}" cy="${pt.y}" r="${active ? 7 : 5}" fill="${active ? '#f59e0b' : '#0f172a'}" stroke="${active ? '#ffffff' : '#38bdf8'}" stroke-width="2" />
+                <text x="${pt.x + 24}" y="${pt.y + 4}" fill="${active ? '#fbbf24' : '#cbd5e1'}" font-size="12" font-weight="${active ? 'bold' : 'normal'}" font-family="sans-serif">
+                  ${pt.label}
+                </text>
+              </g>
+            `;
+          }).join('')}
+        </svg>
+      `;
+    }
+
+    // ==========================================
+    // 6. 实时条件文本、伪代码与跨版本 JSON 导入导出
+    // ==========================================
+    function switchOutputTab(tab) {
+      currentOutputTab = tab;
+      document.getElementById('outputTextView').classList.toggle('hidden', tab !== 'text');
+      document.getElementById('outputPseudoView').classList.toggle('hidden', tab !== 'pseudo');
+      document.getElementById('outputJsonView').classList.toggle('hidden', tab !== 'json');
+
+      const activeBtn = 'px-3.5 py-1.5 rounded-lg font-bold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs transition cursor-pointer';
+      const inactiveBtn = 'px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer';
+
+      document.getElementById('tabTextBtn').className = tab === 'text' ? activeBtn : inactiveBtn;
+      document.getElementById('tabPseudoBtn').className = tab === 'pseudo' ? activeBtn : inactiveBtn;
+      document.getElementById('tabJsonBtn').className = tab === 'json' ? activeBtn : inactiveBtn;
+    }
+
+    function renderOutputs() {
+      const strategyName = document.getElementById('strategyNameInput')?.value || t('unnamedStrategy');
+      const checklistEl = document.getElementById('structuredChecklist');
+      const plainTextEl = document.getElementById('plainTextOutput');
+      const pseudoCodeEl = document.getElementById('pseudoCodeOutput');
+      const jsonCodeEl = document.getElementById('jsonCodeOutput');
+
+      const lines = [
+        t('strategyNameLine', strategyName),
+        t('checklistHeading')
+      ];
+
+      let stepIdx = 0;
+      const cardHtml = [];
+
+      strategyNodes.forEach((node) => {
+        if (isConditionNode(node)) {
+          stepIdx++;
+          const barScope = node.includeCurrentBar ? t('barScopeLive') : t('barScopeClosed');
+          const originDesc = node.captureOrigin === 'LIVE_BAR' ? t('originLiveShort') : t('originTriggerShort');
+          const metricObj = CAPTURE_METRICS.find(m => m.value === node.captureMetric);
+
+          let condDesc = '';
+          if (node.stepMode === 'var_op') {
+            const leftObj = LEFT_OPERANDS.find(o => o.value === node.leftOperand);
+            const leftText = node.leftOperand === 'CUSTOM'
+              ? (node.customLeftExpr || t('customExpr'))
+              : (leftObj ? labelOf(leftObj) : node.leftOperand);
+            condDesc = t('varOpCond', node.timeframe, leftText, node.mathOperator, node.refRule || 'Open');
+          } else {
+            condDesc = t('indicatorCond', node.timeframe, displayValue(node.indicator), displayValue(node.signal));
+            if (node.enableExtraFilter && node.refRule && node.refRule.trim()) {
+              const leftObj = LEFT_OPERANDS.find(o => o.value === node.leftOperand);
+              const leftText = node.leftOperand === 'CUSTOM'
+                ? (node.customLeftExpr || t('customExpr'))
+                : (leftObj ? labelOf(leftObj) : node.leftOperand);
+              condDesc += t('extraCond', leftText, node.mathOperator, node.refRule.trim());
+            }
+          }
+
+          const negParts = [];
+          if (node.constraint && node.constraint !== '无（仅需满足当前触发条件）' && node.constraint !== '自定义否定/排他约束...') {
+            negParts.push(displayValue(node.constraint));
+          }
+          if (node.customConstraint && node.customConstraint.trim()) {
+            negParts.push(t('customExclusive', node.customConstraint.trim()));
+          }
+          const negText = negParts.length > 0 ? t('negText', negParts.join(t('negJoin'))) : '';
+
+          const varText = (node.enableCapture && node.captureMetric && node.captureMetric !== 'NONE' && node.captureVarName)
+            ? t('varCaptureText', node.captureVarName, originDesc, metricObj ? labelOf(metricObj) : node.captureMetric)
+            : '';
+
+          const bodyLine = currentLang === 'zh'
+            ? `${condDesc}（${barScope}）${negText}${varText}`
+            : `${condDesc} (${barScope})${negText}${varText}`;
+          const fullLine = t('stepLine', stepIdx, displayValue(node.roleTitle), bodyLine);
+          lines.push(fullLine);
+
+          cardHtml.push(`
+            <div class="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm">
+              <span class="font-bold text-blue-600 dark:text-blue-400">STEP ${stepIdx}${currentLang === 'zh' ? '：' : ':'}</span>
+              <span class="text-slate-700 dark:text-slate-200">${escapeHtml(bodyLine + (currentLang === 'zh' ? '。' : '.'))}</span>
+            </div>
+          `);
+        } else if (node.type === 'logic') {
+          const logicLine = t('logicLine', node.logicType, node.customCondition ? displayValue(node.customCondition) : t('defaultLogicCondition'));
+          lines.push(logicLine);
+          cardHtml.push(`
+            <div class="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-sm text-amber-800 dark:text-amber-300 font-semibold">
+              ${escapeHtml(logicLine)}
+            </div>
+          `);
+        } else if (node.type === 'execution') {
+          const actObj = ACTIONS.find(a => a.value === node.action);
+          const execLine = t('execLine', actObj ? labelOf(actObj) : node.action, node.positionSize || t('defaultPosition'), displayValue(node.slMode), node.slValue || t('notSet'), displayValue(node.tpMode), node.tpValue || t('notSet'));
+          lines.push(execLine);
+          cardHtml.push(`
+            <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 text-sm text-emerald-900 dark:text-emerald-200 font-semibold">
+              ${escapeHtml(execLine)}
+            </div>
+          `);
+        }
+      });
+
+      if (checklistEl) checklistEl.innerHTML = cardHtml.join('');
+      if (plainTextEl) plainTextEl.value = lines.join('\n');
+      if (pseudoCodeEl) pseudoCodeEl.textContent = generatePseudoCode(strategyName);
+      if (jsonCodeEl) {
+        jsonCodeEl.textContent = JSON.stringify({
+          schemaVersion: '2.0',
+          strategyName,
+          exportedAt: new Date().toISOString(),
+          nodes: strategyNodes
+        }, null, 2);
+      }
+    }
+
+    function generatePseudoCode(strategyName) {
+      const code = [
+        t('pseudoStrategy', strategyName),
+        t('pseudoHeader'),
+        `var int state = 0`
+      ];
+
+      const varNodes = strategyNodes.filter(
+        n => isConditionNode(n) && n.enableCapture && n.captureMetric && n.captureMetric !== 'NONE' && n.captureVarName
+      );
+      varNodes.forEach(n => {
+        code.push(`var float ${n.captureVarName} = na`);
+      });
+
+      code.push('');
+      let step = 0;
+      strategyNodes.forEach(node => {
+        if (isConditionNode(node)) {
+          const prevState = step;
+          step++;
+          const barOffset = node.includeCurrentBar ? '[0]' : '[1]';
+          const condExpr = node.stepMode === 'var_op'
+            ? `(${node.timeframe}) ${node.leftOperand}${barOffset} ${node.mathOperator} ${node.refRule || 'Open'}`
+            : `check_signal("${node.timeframe}", "${node.indicator}", "${node.signal}", include_current=${node.includeCurrentBar})`;
+
+          code.push(`if state == ${prevState}`);
+          code.push(`    if ${condExpr}`);
+          if (node.enableCapture && node.captureMetric && node.captureMetric !== 'NONE' && node.captureVarName) {
+            const srcBar = node.captureOrigin === 'LIVE_BAR' ? 'live_bar' : 'trigger_bar';
+            code.push(`        ${node.captureVarName} := get_metric(${srcBar}, "${node.captureMetric}")`);
+          }
+          code.push(`        state := ${step}`);
+        } else if (node.type === 'execution') {
+          code.push(`if state == ${step}`);
+          code.push(`    execute_order("${node.action}", size="${node.positionSize}", sl="${node.slValue}", tp="${node.tpValue}")`);
+          code.push(`    state := 0`);
+        }
+      });
+
+      return code.join('\n');
+    }
+
+    function copyCurrentOutput() {
+      let textToCopy = '';
+      if (currentOutputTab === 'text') {
+        textToCopy = document.getElementById('plainTextOutput')?.value || '';
+      } else if (currentOutputTab === 'pseudo') {
+        textToCopy = document.getElementById('pseudoCodeOutput')?.textContent || '';
+      } else {
+        textToCopy = document.getElementById('jsonCodeOutput')?.textContent || '';
+      }
+
+      const temp = document.createElement('textarea');
+      temp.value = textToCopy;
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+        showToast(t('toastCopiedOutput'), 'success');
+      } catch (e) {
+        showToast(t('toastCopyFailSelect'), 'error');
+      }
+      document.body.removeChild(temp);
+    }
+
+    function exportFile(ext) {
+      const strategyName = (document.getElementById('strategyNameInput')?.value || 'quant_strategy').replace(/[^\w\u4e00-\u9fa5-]/g, '_');
+      let content = '';
+      let mime = 'text/plain;charset=utf-8';
+
+      if (ext === 'json') {
+        content = document.getElementById('jsonCodeOutput')?.textContent || '{}';
+        mime = 'application/json;charset=utf-8';
+      } else if (ext === 'md') {
+        const plain = document.getElementById('plainTextOutput')?.value || '';
+        const pseudo = document.getElementById('pseudoCodeOutput')?.textContent || '';
+        content = `# ${strategyName}\n\n## ${t('mdChecklist')}\n\n\`\`\`text\n${plain}\n\`\`\`\n\n## ${t('mdPseudo')}\n\n\`\`\`pinescript\n${pseudo}\n\`\`\`\n`;
+      } else {
+        content = document.getElementById('plainTextOutput')?.value || '';
+      }
+
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${strategyName}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(t('toastExported', `${strategyName}.${ext}`), 'success');
+    }
+
+    function importJSON(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          const rawNodes = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.nodes) ? parsed.nodes : null);
+          if (rawNodes) {
+            if (parsed && parsed.strategyName) {
+              document.getElementById('strategyNameInput').value = parsed.strategyName;
+            }
+            strategyNodes = rawNodes.map((n, idx) => normalizeNodeSchema(n, idx));
+            syncAutoVariableNames();
+            evaluateStrategyOnMarket();
+            renderCanvas();
+            renderVariablePool();
+            renderOutputs();
+            if (currentMainTab === 'chart') drawStrategyChart();
+            showToast(t('toastImported'), 'success');
+          } else {
+            showToast(t('toastImportInvalid'), 'error');
+          }
+        } catch (err) {
+          showToast(t('toastImportParseFail', err.message), 'error');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // ==========================================
+    // 7. 多周期行情模拟、策略触发回测与交互式 Canvas 图表
+    // ==========================================
+    function generateMarketData(seedOffset = 0) {
+      const bars = [];
+      let price = 64200 + seedOffset * 380;
+      for (let i = 0; i < 120; i++) {
+        const wave4h = Math.sin((i + seedOffset * 7) / 14);
+        const wave15m = Math.sin((i + seedOffset * 3) / 4.2);
+        const drift = i < 42 ? 18 : (i < 76 ? -24 : 26);
+        const open = price;
+        const close = open + drift + wave4h * 35 + wave15m * 42;
+        const high = Math.max(open, close) + 25 + Math.abs(Math.sin(i * 1.7)) * 38;
+        const low = Math.min(open, close) - 25 - Math.abs(Math.cos(i * 1.3)) * 38;
+        const macd4h = Number((wave4h * 45 + (i < 45 ? 18 : -6)).toFixed(2));
+        const macd15m = Number((wave15m * 28 + (i > 72 ? 8 : -5)).toFixed(2));
+        const ema20 = Number(((open + close) / 2 - wave4h * 55).toFixed(2));
+        const bollUpper = Number((ema20 + 210).toFixed(2));
+        const bollLower = Number((ema20 - 210).toFixed(2));
+
+        bars.push({
+          index: i,
+          label: `T+${i + 1}`,
+          open: Number(open.toFixed(2)),
+          high: Number(high.toFixed(2)),
+          low: Number(low.toFixed(2)),
+          close: Number(close.toFixed(2)),
+          macd4h,
+          macd15m,
+          ema20,
+          bollUpper,
+          bollLower
+        });
+        price = close;
+      }
+      rawBaseData15M = bars;
+      applyTimeframeAggregation();
+    }
+
+    function applyTimeframeAggregation() {
+      const factor = chartTimeframe === '4H' ? 4 : (chartTimeframe === '1H' ? 2 : 1);
+      if (factor === 1) {
+        marketBars = rawBaseData15M.map(b => ({ ...b }));
+      } else {
+        const aggregated = [];
+        for (let i = 0; i < rawBaseData15M.length; i += factor) {
+          const chunk = rawBaseData15M.slice(i, i + factor);
+          if (!chunk.length) continue;
+          const first = chunk[0];
+          const last = chunk[chunk.length - 1];
+          aggregated.push({
+            index: aggregated.length,
+            label: `${chartTimeframe}-${aggregated.length + 1}`,
+            open: first.open,
+            high: Math.max(...chunk.map(c => c.high)),
+            low: Math.min(...chunk.map(c => c.low)),
+            close: last.close,
+            macd4h: last.macd4h,
+            macd15m: last.macd15m,
+            ema20: last.ema20,
+            bollUpper: last.bollUpper,
+            bollLower: last.bollLower
+          });
+        }
+        marketBars = aggregated;
+      }
+      playbackIndex = Math.max(1, marketBars.length - 1);
+      viewStartIdx = 0;
+      viewEndIdx = Math.max(1, marketBars.length - 1);
+      const scrubber = document.getElementById('timelineScrubber');
+      if (scrubber) {
+        scrubber.max = String(Math.max(10, marketBars.length - 1));
+        scrubber.value = String(playbackIndex);
+      }
+      const lbl = document.getElementById('scrubberTimeLabel');
+      if (lbl && marketBars[playbackIndex]) {
+        lbl.textContent = `${marketBars[playbackIndex].label} (${chartTimeframe})`;
+      }
+    }
+
+    function evaluateFormulaWithVars(expr, varsMap, fallback, bar = null, prevBar = null, allBars = null, currentBarIdx = null) {
+      if (!expr || typeof expr !== 'string') return fallback;
+      try {
+        let replaced = expr.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, key) => {
+          return varsMap[key] !== undefined ? String(varsMap[key]) : String(fallback);
+        });
+
+        // 支持 [timeframe].bar-N.spot 与 bar-N.spot 两种偏移索引语法
+        replaced = replaced.replace(/\b(?:(?:1M|5M|15M|30M|1H|4H|1D|1W)\.)?bar-(\d+)\.([a-zA-Z0-9_]+)\b/gi, (match, offsetStr, fieldRaw) => {
+          const offset = parseInt(offsetStr, 10);
+          let targetBar = null;
+          if (Array.isArray(allBars) && currentBarIdx !== null && currentBarIdx >= 0) {
+            const targetIdx = Math.max(0, Math.min(allBars.length - 1, currentBarIdx - offset));
+            targetBar = allBars[targetIdx];
+          } else if (offset === 0) {
+            targetBar = bar;
+          } else if (offset === 1) {
+            targetBar = prevBar || bar;
+          } else {
+            targetBar = prevBar || bar;
+          }
+          if (!targetBar) return String(fallback);
+
+          const field = fieldRaw.toLowerCase();
+          if (field === 'open') return String(targetBar.open);
+          if (field === 'close' || field === 'live_price' || field === 'price') return String(targetBar.close);
+          if (field === 'high') return String(targetBar.high);
+          if (field === 'low') return String(targetBar.low);
+          if (field === 'mid' || field === 'mid_price') return String(((targetBar.open + targetBar.close) / 2).toFixed(2));
+          if (field === 'ema20' || field === 'ema') return String(targetBar.ema20);
+          if (field === 'macd' || field === 'macd_hist' || field === 'macd15m') return String(targetBar.macd15m);
+          if (field === 'macd4h') return String(targetBar.macd4h);
+          if (field === 'boll_up' || field === 'bollup' || field === 'bollupper') return String(targetBar.bollUpper);
+          if (field === 'boll_low' || field === 'bolllow' || field === 'bolllower') return String(targetBar.bollLower);
+          return String(targetBar.close);
+        });
+
+        if (bar) {
+          const midVal = ((bar.open + bar.close) / 2).toFixed(2);
+          const pBar = prevBar || bar;
+          const prevMidVal = ((pBar.open + pBar.close) / 2).toFixed(2);
+          replaced = replaced
+            .replace(/\bLIVE_PRICE\b/g, String(bar.close))
+            .replace(/\bPrevClose\b/g, String(pBar.close))
+            .replace(/\bPrevOpen\b/g, String(pBar.open))
+            .replace(/\bPrevHigh\b/g, String(pBar.high))
+            .replace(/\bPrevLow\b/g, String(pBar.low))
+            .replace(/\bPrevMid\b/g, String(prevMidVal))
+            .replace(/\bLiveClose\b/g, String(bar.close))
+            .replace(/\bLiveOpen\b/g, String(bar.open))
+            .replace(/\bLiveHigh\b/g, String(bar.high))
+            .replace(/\bLiveLow\b/g, String(bar.low))
+            .replace(/\bLiveMid\b/g, String(midVal))
+            .replace(/\bClose\b/g, String(bar.close))
+            .replace(/\bOpen\b/g, String(bar.open))
+            .replace(/\bHigh\b/g, String(bar.high))
+            .replace(/\bLow\b/g, String(bar.low))
+            .replace(/\bMid\b/g, String(midVal))
+            .replace(/\bMID_PRICE\b/g, String(midVal))
+            .replace(/\bEMA20\b/g, String(bar.ema20))
+            .replace(/\bMACD_HIST\b/g, String(bar.macd15m))
+            .replace(/\bMACD4H\b/g, String(bar.macd4h))
+            .replace(/\bMACD\b/g, String(bar.macd15m))
+            .replace(/\bBOLL_UP\b/g, String(bar.bollUpper))
+            .replace(/\bBOLL_LOW\b/g, String(bar.bollLower));
+        }
+        if (/^[0-9+\-*/().\s]+$/.test(replaced)) {
+          const val = Function(`"use strict"; return (${replaced});`)();
+          if (typeof val === 'number' && isFinite(val)) return Number(val.toFixed(2));
+        }
+      } catch (e) {
+        return fallback;
+      }
+      return fallback;
+    }
+
+    function getBarMetricValue(bar, metric) {
+      if (!bar) return 0;
+      switch (metric) {
+        case 'LIVE_PRICE': return bar.close;
+        case 'HIGH_PRICE': return bar.high;
+        case 'OPEN_PRICE': return bar.open;
+        case 'MID_PRICE': return Number(((bar.open + bar.close) / 2).toFixed(2));
+        case 'LOW_PRICE': return bar.low;
+        case 'INDICATOR_VAL': return bar.macd4h;
+        case 'CLOSE_PRICE':
+        default: return bar.close;
+      }
+    }
+
+    function compareWithOperator(leftVal, operator, rightVal) {
+      switch (operator) {
+        case '>=': return leftVal >= rightVal;
+        case '<=': return leftVal <= rightVal;
+        case '>': return leftVal > rightVal;
+        case '<': return leftVal < rightVal;
+        case '==': return Math.abs(leftVal - rightVal) < 1e-6;
+        case '!=': return Math.abs(leftVal - rightVal) >= 1e-6;
+        default: return true;
+      }
+    }
+
+    function getLiveLeftOperandValue(bar, node, varsMap, prevBar = null, allBars = null, currentBarIdx = null) {
+      if (!bar || !node) return 0;
+      const pBar = prevBar || bar;
+      switch (node.leftOperand) {
+        case 'LIVE_PRICE':
+        case 'Close':
+          return bar.close;
+        case 'High':
+          return bar.high;
+        case 'Low':
+          return bar.low;
+        case 'Open':
+          return bar.open;
+        case 'MID_PRICE':
+          return Number(((bar.open + bar.close) / 2).toFixed(2));
+        case 'PrevClose':
+          return pBar.close;
+        case 'PrevOpen':
+          return pBar.open;
+        case 'PrevHigh':
+          return pBar.high;
+        case 'PrevLow':
+          return pBar.low;
+        case 'PrevMid':
+          return Number(((pBar.open + pBar.close) / 2).toFixed(2));
+        case 'MACD_HIST':
+          return bar.macd15m;
+        case 'EMA20':
+          return bar.ema20;
+        case 'CUSTOM':
+          return evaluateFormulaWithVars(node.customLeftExpr || '', varsMap, bar.close, bar, pBar, allBars, currentBarIdx);
+        default:
+          return bar.close;
+      }
+    }
+
+    function evaluateStrategyOnMarket() {
+      simulationResult = { events: [], execution: null, capturedVars: {} };
+      if (!marketBars.length) return;
+
+      const condNodes = strategyNodes.filter(n => isConditionNode(n));
+      const execNode = strategyNodes.find(n => n.type === 'execution');
+      const total = marketBars.length;
+      let prevTriggeredBarIdx = 1;
+
+      condNodes.forEach((node, idx) => {
+        const targetRatio = Math.min(0.85, 0.25 + idx * (0.5 / Math.max(1, condNodes.length)));
+        let barIdx = Math.min(total - 2, Math.max(prevTriggeredBarIdx + 1, Math.floor(total * targetRatio)));
+
+        if (node.stepMode === 'var_op' && node.refRule && node.refRule.trim()) {
+          for (let i = Math.max(prevTriggeredBarIdx + 1, 2); i < total - 1; i++) {
+            const curBar = marketBars[i];
+            const prevBar = marketBars[Math.max(0, i - 1)];
+            const leftVal = getLiveLeftOperandValue(curBar, node, simulationResult.capturedVars, prevBar, marketBars, i);
+            const targetVal = evaluateFormulaWithVars(node.refRule, simulationResult.capturedVars, NaN, curBar, prevBar, marketBars, i);
+            if (!isNaN(targetVal) && compareWithOperator(leftVal, node.mathOperator, targetVal)) {
+              barIdx = i;
+              break;
+            }
+          }
+        } else {
+          const windowStart = Math.max(prevTriggeredBarIdx + 1, barIdx - 6);
+          const windowEnd = Math.min(total - 2, barIdx + 6);
+          const isBear = (node.signal || '').includes('高点') || (node.signal || '').includes('顶');
+          for (let i = windowStart; i <= windowEnd; i++) {
+            if (isBear && marketBars[i].high > marketBars[barIdx].high) barIdx = i;
+            if (!isBear && marketBars[i].low < marketBars[barIdx].low) barIdx = i;
+          }
+        }
+
+        prevTriggeredBarIdx = barIdx;
+        const triggerBar = marketBars[barIdx];
+        const liveBar = marketBars[Math.min(total - 1, playbackIndex)];
+        const sourceBar = node.captureOrigin === 'LIVE_BAR' ? liveBar : triggerBar;
+        const capturedVal = getBarMetricValue(sourceBar, node.captureMetric);
+
+        if (node.enableCapture && node.captureMetric && node.captureMetric !== 'NONE' && node.captureVarName) {
+          simulationResult.capturedVars[node.captureVarName] = capturedVal;
+        }
+
+        const isBear = (node.signal || '').includes('高点') || (node.signal || '').includes('顶');
+        const stepTitle = node.stepMode === 'var_op'
+          ? `STEP ${idx + 1}: [${node.timeframe}] ${node.leftOperand} ${node.mathOperator} ${node.refRule || 'Open'}`
+          : `STEP ${idx + 1}: ${node.timeframe} ${displayValue(node.signal)}`;
+
+        simulationResult.events.push({
+          barIndex: barIdx,
+          price: node.stepMode === 'var_op' ? triggerBar.close : (isBear ? triggerBar.high : triggerBar.low),
+          title: stepTitle,
+          varLabel: (node.enableCapture && node.captureMetric && node.captureMetric !== 'NONE' && node.captureVarName)
+            ? `{${node.captureVarName}}=${capturedVal}`
+            : '',
+          isMacro: idx === 0
+        });
+      });
+
+      if (execNode) {
+        const lastEventBar = simulationResult.events.length > 0
+          ? simulationResult.events[simulationResult.events.length - 1].barIndex
+          : Math.floor(total * 0.72);
+        const execBarIdx = Math.min(total - 1, lastEventBar + 1);
+        const execBar = marketBars[execBarIdx];
+        const prevExecBar = marketBars[Math.max(0, execBarIdx - 1)];
+        const entryPrice = execBar.close;
+        const isShort = execNode.action === 'SELL_SHORT' || execNode.action === 'CLOSE_LONG';
+
+        const defaultSl = isShort ? Number((entryPrice * 1.01).toFixed(2)) : Number((entryPrice * 0.99).toFixed(2));
+        const defaultTp = isShort ? Number((entryPrice * 0.98).toFixed(2)) : Number((entryPrice * 1.02).toFixed(2));
+        const slPrice = evaluateFormulaWithVars(execNode.slValue, simulationResult.capturedVars, defaultSl, execBar, prevExecBar, marketBars, execBarIdx);
+        const tpPrice = evaluateFormulaWithVars(execNode.tpValue, simulationResult.capturedVars, defaultTp, execBar, prevExecBar, marketBars, execBarIdx);
+
+        simulationResult.execution = {
+          barIndex: execBarIdx,
+          entryPrice,
+          slPrice,
+          tpPrice,
+          action: execNode.action
+        };
+      }
+
+      const summaryEl = document.getElementById('chartCapturedSummary');
+      if (summaryEl) {
+        const entries = Object.entries(simulationResult.capturedVars);
+        summaryEl.textContent = entries.length > 0
+          ? t('chartCapturedVars', entries.map(([k, v]) => `{${k}} = ${v}`).join('  |  '))
+          : t('chartNoCapturedVars');
+      }
+    }
+
+    function setChartTimeframe(tf) {
+      chartTimeframe = tf;
+      ['15M', '1H', '4H'].forEach(item => {
+        const btn = document.getElementById(`tfBtn_${item}`);
+        if (!btn) return;
+        btn.className = item === tf
+          ? 'px-2.5 py-1 rounded-md text-sm font-mono font-bold bg-cyan-600 text-white transition cursor-pointer'
+          : 'px-2.5 py-1 rounded-md text-sm font-mono font-semibold text-slate-300 hover:text-white transition cursor-pointer';
+      });
+      applyTimeframeAggregation();
+      evaluateStrategyOnMarket();
+      drawStrategyChart();
+    }
+
+    function zoomChart(delta) {
+      const total = marketBars.length;
+      if (total <= 12) return;
+      const span = viewEndIdx - viewStartIdx;
+      const step = Math.max(4, Math.floor(span * 0.18));
+      let newStart = viewStartIdx - delta * step;
+      let newEnd = viewEndIdx + delta * step;
+
+      if (newEnd - newStart < 14) return;
+      newStart = Math.max(0, newStart);
+      newEnd = Math.min(total - 1, newEnd);
+      if (newEnd - newStart >= 14) {
+        viewStartIdx = newStart;
+        viewEndIdx = newEnd;
+        drawStrategyChart();
+      }
+    }
+
+    function resetChartZoom() {
+      viewStartIdx = 0;
+      viewEndIdx = Math.max(10, marketBars.length - 1);
+      drawStrategyChart();
+    }
+
+    function toggleIndicatorOverlay(key) {
+      chartOverlays[key] = !chartOverlays[key];
+      const btn = document.getElementById(`indToggle_${key}`);
+      if (btn) {
+        const active = chartOverlays[key];
+        const label = btn.textContent.replace(/^[✓✗]\s*/, '');
+        btn.textContent = `${active ? '✓' : '✗'} ${label}`;
+        btn.style.opacity = active ? '1' : '0.45';
+      }
+      drawStrategyChart();
+    }
+
+    function handleScrubberChange(val) {
+      playbackIndex = parseInt(val, 10);
+      const lbl = document.getElementById('scrubberTimeLabel');
+      if (lbl && marketBars[playbackIndex]) {
+        lbl.textContent = `${marketBars[playbackIndex].label} (${chartTimeframe})`;
+      }
+      evaluateStrategyOnMarket();
+      renderVariablePool();
+      drawStrategyChart();
+    }
+
+    function togglePlayback() {
+      const iconEl = document.getElementById('playPauseIcon');
+      const textEl = document.getElementById('playPauseText');
+      if (playbackTimer) {
+        clearInterval(playbackTimer);
+        playbackTimer = null;
+        if (iconEl) iconEl.textContent = '▶';
+        if (textEl) textEl.textContent = t('playback');
+        return;
+      }
+
+      if (playbackIndex >= marketBars.length - 1) {
+        playbackIndex = 10;
+      }
+      if (iconEl) iconEl.textContent = '⏸';
+      if (textEl) textEl.textContent = t('pausePlayback');
+
+      playbackTimer = setInterval(() => {
+        if (playbackIndex >= marketBars.length - 1) {
+          clearInterval(playbackTimer);
+          playbackTimer = null;
+          if (iconEl) iconEl.textContent = '▶';
+          if (textEl) textEl.textContent = t('playback');
+          return;
+        }
+        playbackIndex++;
+        const scrubber = document.getElementById('timelineScrubber');
+        if (scrubber) scrubber.value = String(playbackIndex);
+        handleScrubberChange(playbackIndex);
+      }, 120);
+    }
+
+    function regenerateMarketScenario() {
+      scenarioCounter++;
+      generateMarketData(scenarioCounter);
+      evaluateStrategyOnMarket();
+      renderVariablePool();
+      drawStrategyChart();
+      showToast(t('toastScenario'), 'info');
+    }
+
+    function toggleChartFullscreen() {
+      const container = document.getElementById('chartCardContainer');
+      const btnText = document.getElementById('fullscreenBtnText');
+      if (!container) return;
+      const isFull = container.classList.toggle('chart-fullscreen');
+      if (btnText) btnText.textContent = isFull ? t('exitFullscreen') : t('fullscreen');
+      setTimeout(() => drawStrategyChart(), 40);
+    }
+
+    function drawStrategyChart() {
+      const canvas = document.getElementById('strategyChartCanvas');
+      if (!canvas) return;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const width = rect.width;
+      const height = rect.height;
+      const padLeft = 18;
+      const padRight = 76;
+      const padTop = 28;
+      const padBottom = 32;
+      const plotW = Math.max(100, width - padLeft - padRight);
+      const plotH = Math.max(100, height - padTop - padBottom);
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, width, height);
+
+      const visibleEnd = Math.min(viewEndIdx, playbackIndex);
+      const visibleBars = marketBars.slice(viewStartIdx, Math.max(viewStartIdx + 5, visibleEnd + 1));
+      if (!visibleBars.length) return;
+
+      let minP = Infinity;
+      let maxP = -Infinity;
+      visibleBars.forEach(b => {
+        minP = Math.min(minP, b.low, chartOverlays.bollOverlay ? b.bollLower : b.low);
+        maxP = Math.max(maxP, b.high, chartOverlays.bollOverlay ? b.bollUpper : b.high);
+      });
+      if (simulationResult.execution) {
+        minP = Math.min(minP, simulationResult.execution.slPrice, simulationResult.execution.tpPrice);
+        maxP = Math.max(maxP, simulationResult.execution.slPrice, simulationResult.execution.tpPrice);
+      }
+      const pPad = (maxP - minP) * 0.08 || 10;
+      minP -= pPad;
+      maxP += pPad;
+
+      const priceToY = (p) => padTop + ((maxP - p) / (maxP - minP)) * plotH;
+      const slotW = plotW / Math.max(1, (viewEndIdx - viewStartIdx + 1));
+      const idxToX = (globalIdx) => padLeft + (globalIdx - viewStartIdx + 0.5) * slotW;
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '14px "JetBrains Mono", monospace';
+      ctx.lineWidth = 1;
+      for (let g = 0; g <= 5; g++) {
+        const y = padTop + (plotH / 5) * g;
+        const priceVal = maxP - ((maxP - minP) / 5) * g;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, y);
+        ctx.lineTo(width - padRight, y);
+        ctx.stroke();
+        ctx.fillText(priceVal.toFixed(0), width - padRight + 8, y + 5);
+      }
+
+      if (chartOverlays.macdOverlay) {
+        const macdBaseY = padTop + plotH * 0.82;
+        visibleBars.forEach(b => {
+          const x = idxToX(b.index);
+          const h4 = b.macd4h * 0.85;
+          ctx.fillStyle = b.macd4h >= 0 ? 'rgba(59, 130, 246, 0.25)' : 'rgba(244, 63, 94, 0.22)';
+          ctx.fillRect(x - slotW * 0.35, h4 >= 0 ? macdBaseY - h4 : macdBaseY, Math.max(2, slotW * 0.7), Math.abs(h4));
+        });
+
+        ctx.beginPath();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.8;
+        visibleBars.forEach((b, i) => {
+          const x = idxToX(b.index);
+          const y = macdBaseY - b.macd15m * 1.1;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+
+      if (chartOverlays.bollOverlay) {
+        ['bollUpper', 'bollLower'].forEach(key => {
+          ctx.beginPath();
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.65)';
+          ctx.setLineDash([4, 4]);
+          ctx.lineWidth = 1.5;
+          visibleBars.forEach((b, i) => {
+            const x = idxToX(b.index);
+            const y = priceToY(b[key]);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+        });
+      }
+
+      if (chartOverlays.emaOverlay) {
+        ctx.beginPath();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2;
+        visibleBars.forEach((b, i) => {
+          const x = idxToX(b.index);
+          const y = priceToY(b.ema20);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+
+      const candleW = Math.max(3, Math.min(18, slotW * 0.65));
+      visibleBars.forEach(b => {
+        const x = idxToX(b.index);
+        const isUp = b.close >= b.open;
+        const color = isUp ? '#10b981' : '#f43f5e';
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 1.4;
+
+        ctx.beginPath();
+        ctx.moveTo(x, priceToY(b.high));
+        ctx.lineTo(x, priceToY(b.low));
+        ctx.stroke();
+
+        const topY = priceToY(Math.max(b.open, b.close));
+        const botY = priceToY(Math.min(b.open, b.close));
+        ctx.fillRect(x - candleW / 2, topY, candleW, Math.max(2, botY - topY));
+      });
+
+      simulationResult.events.forEach(ev => {
+        if (ev.barIndex < viewStartIdx || ev.barIndex > visibleEnd) return;
+        const x = idxToX(ev.barIndex);
+        const y = priceToY(ev.price);
+        const accent = ev.isMacro ? '#3b82f6' : '#818cf8';
+
+        ctx.save();
+        ctx.strokeStyle = accent;
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, padTop);
+        ctx.lineTo(x, padTop + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(ev.title, Math.min(width - padRight - 180, x + 8), Math.max(padTop + 16, y - 14));
+        if (ev.varLabel) {
+          ctx.font = '14px "JetBrains Mono", monospace';
+          ctx.fillStyle = '#22d3ee';
+          ctx.fillText(ev.varLabel, Math.min(width - padRight - 180, x + 8), Math.max(padTop + 34, y + 4));
+        }
+      });
+
+      const exec = simulationResult.execution;
+      if (exec && exec.barIndex >= viewStartIdx && exec.barIndex <= visibleEnd) {
+        const exX = idxToX(exec.barIndex);
+        const exY = priceToY(exec.entryPrice);
+        const slY = priceToY(exec.slPrice);
+        const tpY = priceToY(exec.tpPrice);
+
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(exX, slY);
+        ctx.lineTo(width - padRight, slY);
+        ctx.stroke();
+        ctx.fillStyle = '#fda4af';
+        ctx.font = 'bold 14px "JetBrains Mono", monospace';
+        ctx.fillText(`SL: ${exec.slPrice}`, exX + 10, slY - 6);
+
+        ctx.strokeStyle = '#10b981';
+        ctx.beginPath();
+        ctx.moveTo(exX, tpY);
+        ctx.lineTo(width - padRight, tpY);
+        ctx.stroke();
+        ctx.fillStyle = '#6ee7b7';
+        ctx.fillText(`TP: ${exec.tpPrice}`, exX + 10, tpY - 6);
+
+        ctx.fillStyle = '#10b981';
+        ctx.beginPath();
+        ctx.arc(exX, exY, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(t('chartExecute', exec.action, exec.entryPrice), Math.min(width - padRight - 210, exX + 10), exY + 20);
+      }
+    }
+
+    function bindChartInteractions() {
+      const canvas = document.getElementById('strategyChartCanvas');
+      const tooltip = document.getElementById('chartTooltip');
+      if (!canvas) return;
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        zoomChart(e.deltaY > 0 ? 1 : -1);
+      }, { passive: false });
+
+      canvas.addEventListener('mousedown', (e) => {
+        isChartPanning = true;
+        panStartX = e.clientX;
+        panStartViewStart = viewStartIdx;
+        panStartViewEnd = viewEndIdx;
+      });
+
+      window.addEventListener('mouseup', () => {
+        isChartPanning = false;
+      });
+
+      canvas.addEventListener('mousemove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const padLeft = 18;
+        const padRight = 76;
+        const plotW = Math.max(100, rect.width - padLeft - padRight);
+        const span = panStartViewEnd - panStartViewStart + 1;
+
+        if (isChartPanning) {
+          const dx = e.clientX - panStartX;
+          const barShift = Math.round((dx / plotW) * span);
+          let nextStart = panStartViewStart - barShift;
+          let nextEnd = panStartViewEnd - barShift;
+          if (nextStart < 0) {
+            nextEnd -= nextStart;
+            nextStart = 0;
+          }
+          if (nextEnd >= marketBars.length) {
+            const over = nextEnd - (marketBars.length - 1);
+            nextStart = Math.max(0, nextStart - over);
+            nextEnd = marketBars.length - 1;
+          }
+          viewStartIdx = nextStart;
+          viewEndIdx = nextEnd;
+          drawStrategyChart();
+          return;
+        }
+
+        const relX = e.clientX - rect.left - padLeft;
+        const curSpan = viewEndIdx - viewStartIdx + 1;
+        const barIdx = viewStartIdx + Math.floor((relX / plotW) * curSpan);
+        const bar = marketBars[barIdx];
+        if (!bar) {
+          if (tooltip) tooltip.classList.add('hidden');
+          return;
+        }
+
+        document.getElementById('snapPrice').textContent = bar.close;
+        document.getElementById('snapMacd4h').textContent = bar.macd4h;
+        document.getElementById('snapMacd15m').textContent = bar.macd15m;
+
+        if (tooltip) {
+          tooltip.classList.remove('hidden');
+          tooltip.style.left = `${Math.min(rect.width - 230, Math.max(12, e.clientX - rect.left + 14))}px`;
+          tooltip.style.top = `${Math.min(rect.height - 150, Math.max(12, e.clientY - rect.top + 14))}px`;
+          tooltip.innerHTML = `
+            <div class="font-mono font-bold text-cyan-300 mb-1">${bar.label} (${chartTimeframe})</div>
+            <div class="font-mono text-sm space-y-0.5">
+              <div>${t('tooltipOpenClose')} ${bar.open} / <span class="text-white font-bold">${bar.close}</span></div>
+              <div>${t('tooltipHighLow')} ${bar.high} / ${bar.low}</div>
+              <div>4H MACD: <span class="text-blue-400">${bar.macd4h}</span></div>
+              <div>15M MACD: <span class="text-indigo-400">${bar.macd15m}</span></div>
+            </div>
+          `;
+        }
+      });
+
+      canvas.addEventListener('mouseleave', () => {
+        if (tooltip) tooltip.classList.add('hidden');
+      });
+    }
+
+    // ==========================================
+    // 8. 通用工具函数与初始化
+    // ==========================================
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      if (!container) return;
+      const colorMap = {
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        error: 'bg-rose-600 text-white border-rose-500',
+        info: 'bg-slate-800 text-white border-slate-700'
+      };
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-lg text-sm font-semibold transition-all duration-200 ${colorMap[type] || colorMap.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 220);
+      }, 2400);
+    }
+
+    window.addEventListener('resize', () => {
+      if (currentMainTab === 'chart') {
+        drawStrategyChart();
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const container = document.getElementById('chartCardContainer');
+        if (container && container.classList.contains('chart-fullscreen')) {
+          toggleChartFullscreen();
+        }
+      }
+    });
+
+    window.onload = function () {
+      generateMarketData(0);
+      loadPreset('macd_resonance');
+      bindChartInteractions();
+      applyLanguage();
+    };
+    // Apply the chosen language immediately (before window load) to avoid a flash.
+    applyLanguage();
+  </script>
+</body>
+</html>

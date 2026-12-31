@@ -1,0 +1,39 @@
+# Quant Strategy Flow Builder / 量化策略流程构建器
+
+**Live demo / 在线演示:** https://high-risk-org-space.github.io/quant-strategy-flow-builder/
+
+A single-file web app for building quantitative trading strategies as an ordered flow of condition, logic, and execution steps — with a dynamic price/indicator chart and condition-list / pseudo-code / JSON export. Interface available in English and 中文 (toggle in the header; choice is remembered).
+
+单文件网页应用：把量化交易策略编排为「条件 → 逻辑时序 → 执行」的顺序流程，带动态价格/指标图，以及条件清单 / 伪代码 / JSON 导出。界面支持 English / 中文（页眉切换，选择会被记住）。
+
+## What it does / 功能
+
+- **Strategy flow builder** — condition steps (indicator patterns or price/variable math comparisons), logic sequence filters (THEN / AND / INVALIDATE), and an execution terminal with stop-loss / take-profit formulas that can reference captured variables. Drag to reorder.
+- **Variable capture** — optionally capture a price/indicator point (high, open, mid, close, low, indicator value) from the trigger or live bar into a named variable such as `{15m_macd_trough_low}` for later steps.
+- **Dynamic chart** — simulated multi-timeframe price chart (15M / 1H / 4H) with MACD / EMA20 / Bollinger overlays, playback, zoom/pan, and trigger/execution markers.
+- **Export** — live condition summary as plain text (TXT/MD), a pseudo-code state machine, and structured JSON.
+- **Presets** — three built-in examples (MACD peak/trough resonance long/short, EMA trend breakout).
+
+- **策略流编排** —— 条件步骤（指标形态或价格/变量数学比较）、逻辑时序过滤（THEN / AND / 失效重置）、带止损止盈公式（可引用捕获变量）的执行终端，支持拖拽排序。
+- **变量捕获** —— 可选地把触发 Bar 或实时 Bar 的点位（最高、开盘、中位、收盘、最低、指标值）存入命名变量，如 `{15m_macd_trough_low}`，供后续步骤引用。
+- **动态图表** —— 模拟多周期价格图（15M / 1H / 4H），含 MACD / EMA20 / 布林带叠加、回放推演、缩放平移与触发/执行标记。
+- **导出** —— 实时条件清单纯文本（TXT/MD）、伪代码状态机、结构化 JSON。
+- **预设模板** —— 三个内置示例（MACD 高低点触柱共振做多/做空、EMA 趋势突破）。
+
+## How to use / 使用方法
+
+Open the live demo above, or open `index.html` directly in a browser — no build step. Pick a preset or build your own flow, check the chart tab, then copy or export from the conditions tab. Strategy JSON can be imported back (header **Import JSON**) and re-exported; the JSON format is language-independent, so files exported in one interface language import identically in the other.
+
+打开上方在线演示，或直接用浏览器打开 `index.html`，无需构建。选择预设或自行编排流程，在图表页查看推演，再到条件页复制或导出。策略 JSON 可通过页眉「导入JSON」重新导入；JSON 格式与界面语言无关，任一语言导出的文件在另一语言下导入结果完全一致。
+
+## Data & privacy / 数据与隐私
+
+Everything runs locally in your browser. There is no backend and no account; nothing is uploaded. The only stored item is your language preference (`localStorage`). Market data on the chart tab is simulated for illustration, not real market data, and nothing here is financial advice.
+
+全部在浏览器本地运行，没有后端和账号，不上传任何数据。唯一保存的是语言偏好（`localStorage`）。图表页行情为模拟演示数据，并非真实行情；本工具不构成任何投资建议。
+
+## Tech / 技术
+
+Single `index.html` (Tailwind via CDN, vanilla JS, canvas chart). No build tooling.
+
+单个 `index.html`（Tailwind CDN、原生 JS、Canvas 图表），无构建工具。
